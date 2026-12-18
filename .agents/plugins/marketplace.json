@@ -1,0 +1,20 @@
+{
+  "name": "api-in-codex-local",
+  "interface": {
+    "displayName": "API in Codex for Windows"
+  },
+  "plugins": [
+    {
+      "name": "api-in-codex",
+      "source": {
+        "source": "local",
+        "path": "./plugins/api-in-codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

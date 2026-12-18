@@ -1,0 +1,128 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="API in Codex Settings" Width="464" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13"
+        Background="#FFFFFF" Foreground="#172927" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#40504F"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="18,9"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="face" Background="{TemplateBinding Background}" CornerRadius="7"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="face" Property="Opacity" Value=".78"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="face" Property="Opacity" Value=".6"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="TextElement.FontWeight" Value="Bold"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#465756"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="pick" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                    CornerRadius="6" Height="34" Margin="1">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="pick" Property="Background" Value="#E6EFEC"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="pick" Property="Background" Value="White"/>
+                <Setter TargetName="pick" Property="BorderBrush" Value="#C7D7D1"/>
+                <Setter Property="Foreground" Value="#006C51"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="pick" Property="BorderBrush" Value="#087E60"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="label" TargetType="TextBlock">
+      <Setter Property="Margin" Value="0,17,0,7"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+  </Window.Resources>
+  <StackPanel Background="White">
+    <StackPanel Margin="26,22,26,20">
+      <Grid Margin="0,0,0,7">
+        <StackPanel Orientation="Horizontal">
+          <Border CornerRadius="9" Background="#0A463B" Width="35" Height="35">
+            <Path Stroke="#B6F9CE" StrokeThickness="2.1" StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Data="M1,4 L19,4 L15,0 M19,12 L1,12 L5,16"/>
+          </Border>
+          <TextBlock Text="API in Codex" FontSize="22" FontWeight="SemiBold" Margin="11,0,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Ellipse Name="Dot" Fill="#91A19E" Width="7" Height="7" Margin="0,1,7,0"/>
+          <TextBlock Name="Status" Text="No key saved" FontSize="12" Foreground="#576663"/>
+        </StackPanel>
+      </Grid>
+      <Grid>
+        <TextBlock Text="Project API key" Style="{StaticResource label}"/>
+        <Button Name="Forget" Margin="0,16,0,6" Padding="2" Foreground="#A44537"
+                FontSize="12" HorizontalAlignment="Right" Content="Remove key" Visibility="Collapsed"/>
+      </Grid>
+      <Border CornerRadius="7" BorderThickness="1" Padding="11,0" Height="41">
+        <Border.Style>
+          <Style TargetType="Border">
+            <Setter Property="BorderBrush" Value="#C5D1CE"/>
+            <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True">
+              <Setter Property="BorderBrush" Value="#087E60"/>
+            </Trigger></Style.Triggers>
+          </Style>
+        </Border.Style>
+        <Grid>
+          <TextBlock Name="Hint" Foreground="#71817F" VerticalAlignment="Center"
+                     Text="sk-proj-…" IsHitTestVisible="False"/>
+          <PasswordBox Name="Secret" MaxLength="488" Background="Transparent" BorderThickness="0"
+                       VerticalContentAlignment="Center" FontSize="14" AutomationProperties.Name="Project API key"/>
+        </Grid>
+      </Border>
+      <TextBlock Foreground="#60716D" FontSize="12" Margin="0,6,0,0" Text="Encrypted on this device with your Windows account."/>
+      <TextBlock Text="Model" Style="{StaticResource label}"/>
+      <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
+        <UniformGrid Rows="1">
+          <RadioButton Name="Sol" GroupName="Model" Content="GPT-6.2 Sol" IsChecked="True"/>
+          <RadioButton Name="Astra" GroupName="Model" Content="GPT-6.2 Astra"/>
+          <RadioButton Name="NewAstra" GroupName="Model" Content="GPT-6.3 Astra"/>
+        </UniformGrid>
+      </Border>
+      <TextBlock Text="Context" Style="{StaticResource label}"/>
+      <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
+        <UniformGrid Rows="1">
+          <RadioButton Name="Single" GroupName="Scope" Content="Current prompt" IsChecked="True"/>
+          <RadioButton Name="All" GroupName="Scope" Content="Full conversation" ToolTip="Send the visible user prompts and final replies in this thread."/>
+        </UniformGrid>
+      </Border>
+      <TextBlock Name="ScopeNote" Foreground="#536560" FontSize="12" Margin="0,9,0,0" TextWrapping="Wrap"
+                 Text="Only your current prompt is sent to OpenAI."/>
+      <TextBlock Foreground="#536560" FontSize="12" Margin="0,4,0,0" Text="Model and tool usage may incur API charges."/>
+      <TextBlock Name="Problem" Foreground="#AF351F" Margin="0,10,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
+    </StackPanel>
+    <Border BorderBrush="#E3EBE8" BorderThickness="0,1,0,0" Padding="26,14" Background="#F8FAF9">
+      <Grid>
+        <TextBlock VerticalAlignment="Center" Foreground="#62716E" Text="Saving uses no API tokens." FontSize="12"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Name="Cancel" IsCancel="True" Content="Cancel" Margin="0,0,6,0"/>
+          <Button Name="Save" IsDefault="True" Content="Save" Width="84" Foreground="White" Background="#087559"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </StackPanel>
+</Window>

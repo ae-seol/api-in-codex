@@ -1,0 +1,20 @@
+{
+  "name": "api-in-codex",
+  "version": "0.5.0",
+  "description": "Use the OpenAI API in your Codex chat.",
+  "skills": "./skills/",
+  "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",
+  "interface": {
+    "displayName": "API in Codex",
+    "shortDescription": "Use the OpenAI API in your Codex chat.",
+    "longDescription": "Ask a question or generate files with @API in Codex. View results and token counts in the same chat.",
+    "category": "Developer Tools",
+    "composerIcon": "./assets/app.svg",
+    "logo": "./assets/app.svg",
+    "defaultPrompt": [
+      "setup",
+      "status",
+      "Create a sample sales workbook with a chart."
+    ]
+  }
+}

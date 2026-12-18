@@ -1,0 +1,5 @@
+interface:
+  display_name: "API in Codex Setup"
+  short_description: "Manage the project key, model and context on this PC"
+policy:
+  allow_implicit_invocation: false
