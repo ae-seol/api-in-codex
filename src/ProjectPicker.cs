@@ -26,22 +26,6 @@ internal sealed partial class Settings {
         };
         Button("UseProject").Click+=(s,e)=>Choose();
         Button("Devices").Click+=(s,e)=>Devices(null);
-        Button("CopyInstall").Click+=async(s,e)=>{
-            var row=Picked();
-            if(row==null || Text(row,"kind")!="Remote")return;
-            try {
-                Row result=await Task.Run(()=>Exchange(new {action="remote-setup-text"}));
-                if(!closed){Clipboard.SetText(Text(result,"text"));Notice("Paste the setup request into a chat on that device.");}
-            } catch(Exception ex){if(!closed)Notice(ex.Message,true);}
-        };
-        Button("CopyProject").Click+=(s,e)=>{
-            var row=Picked();
-            if(row==null || Text(row,"kind")!="Remote")return;
-            try {
-                Clipboard.SetText(Text(row,"name"));
-                Notice("Name copied. Use Ctrl+Alt+Shift+O in Codex to search for it.");
-            } catch(System.Runtime.InteropServices.COMException){Notice("Clipboard is busy.",true);}
-        };
         projects.SelectionChanged+=(s,e)=>ProjectControls();
         projects.MouseDoubleClick+=(s,e)=>{
             if(ItemsControl.ContainerFromElement(projects,e.OriginalSource as DependencyObject)!=null)Choose();
@@ -137,15 +121,11 @@ internal sealed partial class Settings {
         bool typed=TypedPath(search.Text.Trim());
         bool linked=search.Text.Trim().StartsWith("codex://threads/",StringComparison.Ordinal);
         bool remote=row!=null && Text(row,"kind")=="Remote";
-        Button("UseProject").Content=linked?"Find chat":remote?"View chats":typed?"Use folder":"Use project";
+        Button("UseProject").Content=linked?"Find chat":typed && !remote?"Use folder":"Use project";
         Button("UseProject").IsEnabled=!choosingBusy && (linked||typed||row!=null);
-        Button("Devices").Visibility=remote?Visibility.Collapsed:Visibility.Visible;
-        Button("PickFolder").Visibility=remote?Visibility.Collapsed:Visibility.Visible;
-        Button("CopyInstall").Visibility=remote?Visibility.Visible:Visibility.Collapsed;
-        Button("CopyProject").Visibility=remote?Visibility.Visible:Visibility.Collapsed;
-        projects.IsEnabled=search.IsEnabled=Button("Devices").IsEnabled=Button("CopyInstall").IsEnabled=Button("CopyProject").IsEnabled=Button("PickFolder").IsEnabled=!choosingBusy;
+        projects.IsEnabled=search.IsEnabled=Button("Devices").IsEnabled=Button("PickFolder").IsEnabled=!choosingBusy;
         Label("PickerInfo").Text=choosingBusy?"Opening…":linked?"Press Enter to select this conversation.":remote?
-            "View chats to open a conversation on this paired device.":
+            "Use this paired computer in a separate window.":
             typed?"Press Enter to select this folder.":projects.Items.Count==0?
             "No matches. Browse or enter a folder path.":"Select a project or browse a Windows or WSL folder.";
     }

@@ -58,13 +58,19 @@ def binding(device,tid):
     return uuid.UUID(tid).bytes,sha(device.encode("ascii"))[:16]
 
 
-def receive_binding():
+def receiving_host():
     field="electron-local-remote-control-environment-id"
     env=projects._local_metadata(d.HOME,(field,)).get(field)
+    if isinstance(env,str) and projects.REMOTE_HOST.fullmatch("remote-control:"+env):
+        return sha(("remote-control:"+env).encode())[:16]
+    return None
+
+
+def receive_binding():
     tid=os.getenv("CODEX_THREAD_ID","")
     if not L.THREAD.fullmatch(tid):
         raise L.PluginError("Use the original remote setup conversation.")
-    return uuid.UUID(tid).bytes,sha(("remote-control:"+env).encode())[:16] if env else None
+    return uuid.UUID(tid).bytes,receiving_host()
 
 
 def validate(request,expected):
@@ -153,6 +159,9 @@ def confirm(label,tid,fingerprint):
         fn.argtypes=[ctypes.c_void_p,ctypes.c_wchar_p,ctypes.c_wchar_p,ctypes.c_uint]
         fn.restype=ctypes.c_int
         return fn(None,message,"Approve device · API in Codex",0x40000|0x10000|0x100|0x30|4)==6
+    if host.MAC and not sys.stdin.isatty():
+        import mac_settings
+        return mac_settings.approve(message)
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise L.PluginError("Approve on the sending computer in a private terminal.")
     print(message,file=sys.stderr)
@@ -186,6 +195,19 @@ def seal(device,tid,reply,label):
     return token("C",tx+package)
 
 
+def store_copy(con,key,fingerprint):
+    if L.get(con,"key") is not None or os.getenv(SERVER_ENV):
+        raise L.PluginError("An existing key is protected. Nothing was replaced.")
+    if not L.KEY_PATTERN.fullmatch(key.decode("ascii","replace")):
+        raise L.PluginError("Invalid project key.")
+    L.put(con,"key",L.protect(key))
+    L.put(con,"key_imported",1)
+    L.put(con,"revision_v4",L.get(con,"revision_v4",0)+1)
+    con.execute("DELETE FROM kv WHERE name LIKE 'transfer:%' OR name LIKE 'relay:%' OR name LIKE 'remote:%' "
+                "OR name LIKE 'last:%' OR name LIKE 'speed:%'")
+    return {"answer":"Approved copy saved on this device.","fingerprint":fingerprint}
+
+
 def accept(code):
     package=unpack("C",code)
     tx=package[:16]
@@ -193,17 +215,11 @@ def accept(code):
     with L.db() as con:
         request,private,answer=saved(con,"receive",tx)
         _,_,sender=validate(request,expected)
-        if L.get(con,"key") is not None or os.getenv(SERVER_ENV):
-            raise L.PluginError("An existing key is protected. Nothing was replaced.")
         plaintext=keybox.box(package[16:],private,sender,opening=True)
         key=plaintext[32:]
-        if not hmac.compare_digest(plaintext[:32],sha(request+answer)) or not L.KEY_PATTERN.fullmatch(key.decode("ascii")):
+        if not hmac.compare_digest(plaintext[:32],sha(request+answer)):
             raise L.PluginError("The encrypted package does not match this approval.")
-        L.put(con,"key",L.protect(key))
-        L.put(con,"key_imported",1)
-        L.put(con,"revision_v4",L.get(con,"revision_v4",0)+1)
-        con.execute("DELETE FROM kv WHERE name LIKE 'transfer:%' OR name LIKE 'relay:%' OR name LIKE 'remote:%' OR name LIKE 'last:%'")
-    return {"answer":"Approved copy saved on this device.","fingerprint":mark(request,answer)}
+        return store_copy(con,key,mark(request,answer))
 
 
 def terminal_share():

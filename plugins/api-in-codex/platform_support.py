@@ -1,7 +1,6 @@
-"""Host-specific paths and optional, read-only macOS Keychain access."""
+"""The small host-specific part of the launcher and server."""
 from __future__ import annotations
 
-import getpass
 import os
 import stat
 from pathlib import Path
@@ -47,33 +46,45 @@ def data_dir():
     return (root if root.is_absolute() else Path.home()/".local/share") / "api-in-codex"
 
 
-def _keychain(read):
-    if not MAC:
-        return None
-    args = ["/usr/bin/security", "find-generic-password", "-s", "API in Codex",
-            "-a", getpass.getuser()]
-    if read:
-        args.append("-w")
-    try:
-        result = subprocess.run(args, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE if read else subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode:
-        return None
-    return result.stdout.decode("utf-8", errors="replace").strip() if read else True
+def mac_bundles():
+    for folder in (Path("/Applications"),Path.home()/"Applications"):
+        for app in ("ChatGPT.app","Codex.app"):
+            yield folder/app
 
 
-def has_project_key():
-    return bool(os.environ.get("OPENAI_API_KEY") or _keychain(False))
+def bundled_cli(bundle):
+    resources=bundle/"Contents/Resources"
+    return (resources/"codex-cli/CodexCLI.app/Contents/MacOS/codex",resources/"codex")
 
 
-def project_key():
-    return os.environ.get("OPENAI_API_KEY") or _keychain(True) or ""
+def codex_path(*exclude):
+    """Use the same CLI lookup for installation and later headless runs."""
+    excluded=[Path(p).resolve() for p in exclude]
+    cwd=Path.cwd().resolve()
+    folders=[Path(p.strip('"')) for p in os.get_exec_path() if p]
+    if WINDOWS:
+        local=Path(os.environ["LOCALAPPDATA"])
+        desktop=local/"OpenAI/Codex/bin"
+        candidates=[local/"Programs/OpenAI/Codex/bin/codex.exe",desktop/"codex.exe"]
+        candidates.extend(p/"codex.exe" for p in folders if p.drive.endswith(":"))
+        if desktop.is_dir():
+            candidates.extend(sorted(desktop.glob("*/codex.exe"),key=lambda p:p.stat().st_mtime_ns,reverse=True))
+    else:
+        candidates=[p/"codex" for p in folders]
+        if MAC:
+            candidates.extend(cli for bundle in mac_bundles() for cli in bundled_cli(bundle))
+    for p in candidates:
+        if (p.is_absolute() and p.is_file() and os.access(p,os.X_OK)
+                and p.parent.resolve()!=cwd and not any(p.resolve().is_relative_to(root) for root in excluded)):
+            return p
+    return None
 
 
-def setup_hint():
-    if MAC:
-        return "API · use Keychain Access (API in Codex, your macOS username) or OPENAI_API_KEY"
-    return "API · set OPENAI_API_KEY before launching Codex"
+def lock_file(handle):
+    handle.seek(0)
+    if WINDOWS:
+        import msvcrt
+        msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+    else:
+        import fcntl
+        fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)

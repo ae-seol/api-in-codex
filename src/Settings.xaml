@@ -31,6 +31,59 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border Name="choice" Padding="8,6" Background="Transparent" CornerRadius="7">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="choice" Property="Background" Value="#EAEAEA"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="choice" Property="Background" Value="#FFFFFF"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="choice" Property="Opacity" Value=".55"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Focusable="False" Cursor="Hand" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border Name="outline" CornerRadius="8" BorderThickness="1" BorderBrush="#CECECE" Background="White"/>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="outline" Property="BorderBrush" Value="#555555"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <DockPanel IsHitTestVisible="False" Margin="12,0">
+                <Path DockPanel.Dock="Right" Stroke="#555555" StrokeThickness="1.5" VerticalAlignment="Center" Data="M 0,0 L 4,4 L 8,0"/>
+                <ContentPresenter Margin="0,0,12,0" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+              </DockPanel>
+              <Popup Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False" AllowsTransparency="True">
+                <Border MinWidth="{TemplateBinding ActualWidth}" MaxWidth="470" MaxHeight="260" CornerRadius="8" Padding="4" Margin="0,3" BorderThickness="1" BorderBrush="#DADADA" Background="White">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="ListBoxItem">
       <Setter Property="Padding" Value="8,2"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -50,7 +103,7 @@
       </Setter>
     </Style>
   </Window.Resources>
-  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+  <ScrollViewer Background="White" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel Margin="24,20,24,22">
       <DockPanel Margin="0,0,0,22">
         <Border Width="42" Height="42" Background="#111111" CornerRadius="11" DockPanel.Dock="Left" Margin="0,0,13,0">
@@ -61,7 +114,7 @@
         </Border>
         <StackPanel VerticalAlignment="Center">
           <TextBlock FontSize="20" FontWeight="SemiBold" Text="API in Codex"/>
-          <TextBlock Name="Subtitle" FontSize="12" Foreground="{StaticResource Muted}" Text="Separate desktop profile  ·  Project API billing"/>
+          <TextBlock Name="Subtitle" FontSize="12" Foreground="{StaticResource Muted}" Text="New chat  ·  Project API"/>
         </StackPanel>
       </DockPanel>
       <TextBlock Text="Project" FontWeight="SemiBold" Margin="0,0,0,7"/>
@@ -88,69 +141,83 @@
         <DockPanel LastChildFill="False">
           <Button Name="UseProject" DockPanel.Dock="Right" Content="Use project" Background="Black" BorderBrush="Black" Foreground="White"/>
           <Button Name="PickFolder" DockPanel.Dock="Left" Content="Browse…"/>
-          <Button Name="Devices" DockPanel.Dock="Left" Content="Device settings" Margin="7,0,0,0" ToolTip="Manage paired computers in the signed-in Codex app."/>
-          <Button Name="CopyProject" DockPanel.Dock="Left" Content="Copy name" Margin="7,0,0,0" Visibility="Collapsed"/>
-          <Button Name="CopyInstall" DockPanel.Dock="Left" Content="Copy install" Margin="7,0,0,0" Visibility="Collapsed"
-                  ToolTip="Copy a setup request to paste into the connected PC’s Codex chat. Nothing is sent automatically."/>
+          <Button Name="Devices" DockPanel.Dock="Left" Content="Connections" Margin="7,0,0,0" ToolTip="Manage paired computers in the signed-in Codex app."/>
         </DockPanel>
       </StackPanel>
       <StackPanel Name="RemotePanel" Visibility="Collapsed">
-        <DockPanel Margin="0,17,0,7">
-          <TextBlock Text="Remote chats" FontWeight="SemiBold"/>
-          <TextBlock Name="RemoteCount" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Right"/>
+        <Border Background="#F0F0F0" CornerRadius="9" Margin="0,15,0,11" Padding="3">
+          <UniformGrid Rows="1">
+            <RadioButton Name="Fresh" IsChecked="True" Content="New chat" GroupName="Destination"/>
+            <RadioButton Name="Existing" Content="Existing chat" GroupName="Destination"/>
+          </UniformGrid>
+        </Border>
+        <DockPanel Margin="0,1,0,7">
+          <Button Name="RemoteRefresh" DockPanel.Dock="Right" Content="Refresh" Height="28" FontSize="12"/>
+          <TextBlock Name="RemoteLabel" FontWeight="SemiBold" VerticalAlignment="Center" Text="Send request via"/>
         </DockPanel>
-        <ListBox Name="RemoteChats" MaxHeight="190" MinHeight="32" BorderThickness="0"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
-                 AutomationProperties.Name="Remote chats"/>
-        <Border BorderBrush="#D5D5D5" BorderThickness="1" CornerRadius="8" Padding="10,0" Height="34" Margin="0,7,0,10">
+        <ComboBox Name="RemoteChats" Height="36" MaxDropDownHeight="245" Padding="9,6" VerticalContentAlignment="Center"
+                  AutomationProperties.Name="Chat on this device"/>
+        <Border Name="PasteLink" BorderBrush="#D5D5D5" BorderThickness="1" CornerRadius="8" Padding="10,0" Height="34" Margin="0,7,0,0" Visibility="Collapsed">
           <Grid>
-            <TextBlock Name="LinkHint" Text="Or paste a chat link or ID from this device" IsHitTestVisible="False" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+            <TextBlock Name="LinkHint" Text="Or paste a chat link or ID" IsHitTestVisible="False" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
             <TextBox Name="RemoteLink" MaxLength="1024" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" AutomationProperties.Name="Remote chat link or ID"/>
           </Grid>
         </Border>
-        <CheckBox Name="SeparateRemote" IsChecked="True" FontSize="12" Margin="1,1,0,11"
-                  Content="Open in a separate Codex window" ToolTip="Reuse the same Remote window. Clear to open in the main desktop."/>
-        <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
-          <Button Name="RemoteOpen" Content="Open chat  ↗" Height="39"/>
-          <Button Name="RemoteRun" Grid.Column="2" Content="Run in this chat  ↗" Background="#111111" BorderBrush="#111111" Foreground="White" Height="39"/>
-        </Grid>
-        <TextBlock Name="RemoteInfo" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="2,9,0,12"/>
-        <DockPanel LastChildFill="False">
-          <Button Name="RemoteNew" Content="New chat" DockPanel.Dock="Right"/>
-          <Button Name="RemoteRefresh" Content="Refresh" ToolTip="Reload the latest chat index on this PC."/>
-          <Button Name="RemoteSetup" Content="Set up server" Margin="7,0,0,0"/>
-          <Button Name="ShareKey" Content="Share key" Margin="7,0,0,0"/>
-        </DockPanel>
-        <StackPanel Name="Transfer" Visibility="Collapsed" Margin="0,17,0,0">
-          <DockPanel>
-            <Button Name="RequestCode" Content="Set up and request  ↗" DockPanel.Dock="Right"/>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="Encrypted copy" FontWeight="SemiBold"/>
-              <TextBlock Name="TransferDevice" Foreground="{StaticResource Muted}" FontSize="12"/>
-            </StackPanel>
-          </DockPanel>
-          <TextBlock Text="Send the draft to install the plugin if needed. Paste the public reply, then compare fingerprints before approving."
-                     FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="1,7,0,8"/>
-          <Border BorderBrush="#D5D5D5" BorderThickness="1" CornerRadius="8" Padding="10,0" Height="34">
-            <Grid>
-              <TextBlock Name="ReplyHint" Text="Public reply · AIC1R_…" Foreground="{StaticResource Muted}" IsHitTestVisible="False" VerticalAlignment="Center"/>
-              <TextBox Name="DeviceReply" MaxLength="256" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" AutomationProperties.Name="Public device reply"/>
-            </Grid>
+        <TextBlock Name="RemoteInfo" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="1,9,1,15"/>
+        <DockPanel Name="RemoteSpeed" Margin="0,0,0,14">
+          <Border DockPanel.Dock="Right" Background="#F0F0F0" CornerRadius="9" Padding="3" Width="203">
+            <UniformGrid Rows="1">
+              <RadioButton Name="Standard" IsChecked="True" Content="Standard" GroupName="Speed"/>
+              <RadioButton Name="Fast" Content="Fast" GroupName="Speed" ToolTip="Higher API rates apply."/>
+            </UniformGrid>
           </Border>
-          <CheckBox Name="StartCopy" Content="Start API mode in this chat after import" FontSize="12" Margin="1,11,0,0"/>
-          <CheckBox Name="VerifyCopy" Content="Verify with one paid API request" FontSize="12" Margin="1,7,0,11"/>
-          <Button Name="ApproveKey" Content="Review and approve  ↗" Background="#111111" BorderBrush="#111111" Foreground="White" Height="36"/>
-          <TextBlock Text="Permanent copy. Disconnecting does not revoke it. Only approve your own devices."
-                     TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}" Margin="1,8,0,0"/>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="API speed" FontWeight="SemiBold"/>
+            <TextBlock Name="RateHint" Text="Fast costs more" Foreground="{StaticResource Muted}" FontSize="12"/>
+          </StackPanel>
+        </DockPanel>
+        <DockPanel Name="RemoteActions">
+          <Button Name="RemoteOpen" DockPanel.Dock="Right" Content="Open" Visibility="Collapsed" Margin="9,0,0,0" Width="104" Height="41" ToolTip="Open this conversation without a new draft."/>
+          <Button Name="RemoteRun" Content="Run  ↗" Background="#111111" BorderBrush="#111111" Foreground="White" FontSize="14" Height="41"/>
+        </DockPanel>
+        <Button Name="DeviceSetup" Content="Device setup  ⌄" Margin="0,10,0,0" HorizontalAlignment="Left" FontSize="12" Height="30"/>
+        <StackPanel Name="SetupPanel" Visibility="Collapsed" Margin="0,12,0,0">
+          <TextBlock Name="SetupText" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="1,0,0,9"/>
+          <ComboBox Name="Invitations" Visibility="Collapsed" Height="34" VerticalContentAlignment="Center" Margin="0,0,0,8"
+                    AutomationProperties.Name="Check the receiving fingerprint"/>
+          <DockPanel>
+            <Button Name="CheckDevice" DockPanel.Dock="Right" Content="Refresh" Height="36" Margin="8,0,0,0"/>
+            <Button Name="PrepareDevice" Content="Prepare device  ↗" Height="36" Background="#111111" BorderBrush="#111111" Foreground="White"/>
+          </DockPanel>
+          <Expander Name="Manual" Header="Other options" Margin="0,14,0,0">
+            <StackPanel Margin="0,11,0,0">
+              <DockPanel>
+                <Button Name="RemoteSetup" Content="Install only" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="Prepare an install draft without sharing a key."/>
+                <Button Name="RequestCode" Content="Request a public code  ↗"/>
+              </DockPanel>
+              <TextBlock Text="For older versions or a missing invitation, send the request above and paste the public reply here."
+                         FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="1,9,0,8"/>
+              <Border BorderBrush="#D5D5D5" BorderThickness="1" CornerRadius="8" Padding="10,0" Height="34">
+                <Grid>
+                  <TextBlock Name="ReplyHint" Text="Public reply · AIC1R_…" Foreground="{StaticResource Muted}" IsHitTestVisible="False" VerticalAlignment="Center"/>
+                  <TextBox Name="DeviceReply" MaxLength="256" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" AutomationProperties.Name="Public device reply"/>
+                </Grid>
+              </Border>
+              <CheckBox Name="StartCopy" Content="Start API mode in this chat" FontSize="12" Margin="1,11,0,0"/>
+              <CheckBox Name="VerifyCopy" Content="Verify with one paid API request" FontSize="12" Margin="1,7,0,11"/>
+              <Button Name="ApproveKey" Content="Review and approve  ↗" Height="36"/>
+            </StackPanel>
+          </Expander>
+          <TextBlock Text="Only approve your own devices. Disconnecting keeps the saved copy." Foreground="{StaticResource Muted}" FontSize="12" Margin="1,10,0,0" TextWrapping="Wrap"/>
         </StackPanel>
       </StackPanel>
       <StackPanel Name="MainPanel">
-      <DockPanel Margin="0,18,0,7">
-        <TextBlock Name="KeyState" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource Muted}"/>
-        <TextBlock Text="Project key" FontWeight="SemiBold"/>
+      <DockPanel Margin="0,16,0,0">
+        <Button Name="EditKey" Content="Edit" DockPanel.Dock="Right" Height="28" FontSize="12" Margin="10,0,0,0"/>
+        <TextBlock Name="KeyState" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Muted}"/>
+        <TextBlock Text="Project key" VerticalAlignment="Center" FontWeight="SemiBold"/>
       </DockPanel>
-      <DockPanel>
+      <DockPanel Name="KeyPanel" Margin="0,9,0,0">
         <Button Name="KeyAction" DockPanel.Dock="Right" Content="Save" Height="37" Margin="8,0,0,0"/>
         <Border BorderBrush="#D5D5D5" BorderThickness="1" CornerRadius="8" Padding="11,0" Height="37">
           <Grid>
@@ -160,11 +227,12 @@
           </Grid>
         </Border>
       </DockPanel>
-      <Grid Margin="0,20,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Button Name="Run" Content="Run with new chat  ↗" ToolTip="Start a fresh chat in the API profile"
+      <TextBlock Name="SpeedNotice" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,9,0,0"/>
+      <Grid Margin="0,16,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition Width="111"/></Grid.ColumnDefinitions>
+        <Button Name="Run" Content="Run  ↗" ToolTip="Start a fresh chat in the API profile"
                 Background="#111111" BorderBrush="#111111" Foreground="White" Height="43" FontSize="14"/>
-        <Button Name="Expand" Grid.Column="2" Content="Continue with chat  ⌄" ToolTip="Choose a chat in this project"
+        <Button Name="Expand" Grid.Column="2" Content="Chats  ⌄" ToolTip="Choose a chat in this project"
                 Height="43" FontSize="14"/>
       </Grid>
       <StackPanel Name="ChatPanel" Visibility="Collapsed" Margin="0,16,0,0">
@@ -181,7 +249,7 @@
                   ToolTip="Bring back a new branch if you add turns in the API profile. The original stays unchanged."
                   IsChecked="True" Visibility="Collapsed" FontSize="12"/>
         <DockPanel LastChildFill="False" Margin="0,6,0,0">
-          <Button Name="Branch" DockPanel.Dock="Right" Content="Continue in API" IsEnabled="False" Foreground="White" Background="#151515" BorderBrush="#151515" Margin="8,0,0,0"/>
+          <Button Name="Branch" DockPanel.Dock="Right" Content="Fork to API" IsEnabled="False" Foreground="White" Background="#151515" BorderBrush="#151515" Margin="8,0,0,0"/>
           <Button Name="Open" DockPanel.Dock="Right" Content="Open original" IsEnabled="False" Background="#F0F0F0"/>
           <Button Name="Refresh" DockPanel.Dock="Left" Content="Refresh" ToolTip="Scan local chat logs for missing index entries. This may take a few seconds."/>
         </DockPanel>

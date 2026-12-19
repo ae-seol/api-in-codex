@@ -49,14 +49,17 @@ internal static class Host {
             if(args.Length!=1)
                 throw new Exception("Use Install.cmd for setup or @API in Codex inside Codex.");
             string action=args[0];
-            bool setup=action=="install" || action=="install-quiet";
+            bool setup=action=="install" || action=="install-quiet" || action=="install-receiver" || action=="install-shortcut";
             bool maintenance=setup || action=="verify" || action=="remove" || action=="server-key";
             if(!maintenance && action!="run" && action!="chats" && action!="diagnose" && action!="update" && action!="setup"
                 && action!="status" && action!="window" && action!="hook"
                 && action!="remote-status" && action!="remote-new" && action!="remote-run"
+                && action!="remote-new-standard" && action!="remote-new-fast"
+                && action!="remote-on-standard" && action!="remote-on-fast"
                 && action!="remote-edit" && action!="remote-reset" && action!="remote-on"
                 && action!="remote-off" && action!="remote-next" && action!="remote-next-edit"
                 && action!="remote-offer" && action!="remote-accept" && action!="remote-accept-test"
+                && action!="remote-prepare" && action!="remote-import"
                 && action!="remote-check" && action!="share" && action!="remote-settings" && action!="remote-diagnose")
                 throw new Exception("Unsupported command.");
             if(action=="hook") {Console.WriteLine("{}");return 0;}

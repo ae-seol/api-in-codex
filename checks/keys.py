@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"plugins/api-in-codex"))
 import device_keys as k
+import enrollment as e
+import remote
 import desktop as d
 import keybox
 import ledger as L
@@ -173,6 +175,115 @@ class Devices(unittest.TestCase):
             s.run("off",follow=True)
         with self.assertRaises(L.PluginError):
             s.run(c)
+
+    def public_setup(self,host="env_test"):
+        self.use("b")
+        with patch.object(projects,"_local_metadata",return_value={
+                "electron-local-remote-control-environment-id":host} if host else {}):
+            title,mark=e._issue(self.tid)
+        self.assertLessEqual(len(title),80)
+        self.assertNotIn(self.key,title)
+        entry=(self.tid,None,title,0,None)
+        self.use("a")
+        info=e.inspect(self.device,self.tid,title)
+        self.assertEqual(info["fingerprint"],mark)
+        return entry,info
+
+    def authorized(self,host="env_test"):
+        entry,info=self.public_setup(host)
+        with patch.object(remote,"index",return_value=[entry]),patch.object(k,"confirm",return_value=True) as consent:
+            self.assertEqual(e.pending(self.device),[info])
+            tid,code=e.approve(self.device,info["ref"],"Fixture")
+            consent.assert_called_once_with("Fixture",self.tid,info["fingerprint"])
+        self.assertEqual(tid,self.tid)
+        self.assertTrue(code.startswith("AIC1D_"))
+        self.assertNotIn(self.key,code)
+        self.use("b")
+        return info,code
+
+    def test_single_send_roundtrip_and_replay(self):
+        info,code=self.authorized()
+        with patch.object(projects,"_local_metadata",return_value={"electron-local-remote-control-environment-id":"env_test"}),\
+                patch.object(s,"Starter",side_effect=L.PluginError("unavailable")):
+            self.assertEqual(e.receive(code)["fingerprint"],info["fingerprint"])
+            with self.assertRaises(L.PluginError):
+                e.receive(code)
+            self.assertTrue(e.prepare()["configured"])
+            self.assertEqual(L.begin("new",L.state()["revision"]),self.key)
+            L.finish("new","done")
+
+    def test_reject_unapproved_or_unpublished_invitation(self):
+        entry,info=self.public_setup()
+        with patch.object(remote,"index",return_value=[entry]),patch.object(k,"confirm",return_value=False),\
+                patch.object(k.keybox,"sealed",side_effect=AssertionError("cannot send")):
+            with self.assertRaisesRegex(L.PluginError,"Cancelled"):
+                e.approve(self.device,info["ref"],"Fixture")
+            self.assertFalse(e.pending("remote-control:other"))
+        with patch.object(remote,"index",side_effect=[[entry],[]]),patch.object(k,"confirm",return_value=True):
+            with self.assertRaisesRegex(L.PluginError,"changed"):
+                e.approve(self.device,info["ref"],"Fixture")
+        with patch.object(remote,"index",return_value=[entry]),patch.object(k.time,"time",return_value=info["expires"]+1):
+            self.assertFalse(e.pending(self.device))
+        with patch.object(remote,"index",return_value=[]),patch.object(k,"confirm",side_effect=AssertionError()):
+            with self.assertRaises(L.PluginError):
+                e.approve(self.device,info["ref"],"Fixture")
+
+    def test_registration_routing_tamper_expiry_or_key_change(self):
+        info,code=self.authorized()
+        metadata=lambda h:{"electron-local-remote-control-environment-id":h}
+        with patch.object(projects,"_local_metadata",return_value=metadata("env_wrong")):
+            with self.assertRaises(L.PluginError):
+                e.receive(code)
+        with patch.object(projects,"_local_metadata",return_value=metadata("env_test")):
+            with patch.dict(os.environ,{"CODEX_THREAD_ID":str(uuid.uuid4())}):
+                with self.assertRaises(L.PluginError):
+                    e.receive(code)
+            contents=k.unpack("D",code)
+            with self.assertRaises(L.PluginError):
+                e.receive(k.token("D",contents[:-1]+bytes([contents[-1]^1])))
+            with patch.object(k.time,"time",return_value=info["expires"]+1):
+                with self.assertRaises(L.PluginError):
+                    e.receive(code)
+            self.assertFalse(L.state()["ready"])
+            L.preferences(dict(action="save",key=self.key,revision=0))
+            with self.assertRaises(L.PluginError):
+                e.receive(code)
+
+    def test_no_device_metadata_requires_matching_private_half_and_chat(self):
+        info,code=self.authorized(host=None)
+        with patch.object(s,"Starter",side_effect=L.PluginError("unavailable")):
+            self.assertEqual(e.receive(code)["fingerprint"],info["fingerprint"])
+        for field in (code,"AIC1P_"+"x"*50):
+            with self.assertRaisesRegex(L.PluginError,"without credentials"):
+                s.run(field)
+
+    def test_only_signed_in_standard_profile_can_start_invitation(self):
+        client=e.SetupClient(d.HOME)
+        with patch.object(client,"call",return_value={"account":{"type":"apiKey"}}) as call:
+            with self.assertRaises(L.PluginError):
+                client.notice(self.base)
+            self.assertEqual(call.call_count,1)
+        result=[{"account":{"type":"chatgpt"}},{"thread":dict(id=self.tid,modelProvider="other",cwd=str(self.base))}]
+        with patch.object(client,"call",side_effect=result) as call:
+            with self.assertRaises(L.PluginError):
+                client.notice(self.base)
+            self.assertEqual(call.call_count,2)
+
+    def test_encrypted_marker_must_match_the_latest_user_draft(self):
+        info,code=self.authorized(host=None)
+        prefix=code[:22]
+        draft=remote.MENTION+" remote-import "+code+"\nUse stdin current:"+prefix+" with the installed remote-import action."
+        with patch.object(projects,"ProjectClient") as rpc:
+            app=rpc.return_value.__enter__.return_value
+            def latest(text):
+                item={"type":"userMessage","content":[{"type":"text","text":text}]}
+                app.call.return_value={"data":[{"items":[item]}]}
+            latest(draft)
+            self.assertEqual(s.current_code(prefix,"remote-import"),code)
+            for wrong in (code,draft+"\n"+code,draft.replace("remote-import","remote-status"),"Another task"):
+                latest(wrong)
+                with self.assertRaises(L.PluginError):
+                    s.current_code(prefix,"remote-import")
 
 
 if __name__=="__main__":

@@ -1,7 +1,7 @@
 {
   "name": "api-in-codex",
-  "version": "0.13.3",
-  "description": "Use an API desktop, enable text relay in a paired chat or approve an encrypted key copy.",
+  "version": "0.14.1",
+  "description": "Start an API chat or relay text through a paired computer.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",
   "interface": {

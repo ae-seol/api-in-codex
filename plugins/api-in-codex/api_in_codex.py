@@ -23,16 +23,17 @@ import remote
 def project_path(value):
     path=projects.local_root(value) if isinstance(value,str) else None
     if not path:
-        raise L.PluginError("Select an available Windows or WSL folder.")
+        raise L.PluginError("Select an available project folder.")
     return Path(path)
 
 
 def settings(chats=False):
-    if not host.WINDOWS:
-        raise L.PluginError("This desktop launcher requires Windows.")
-    exe=ROOT/"API in Codex.exe"
+    if not (host.WINDOWS or host.MAC):
+        raise L.PluginError("Use a Windows or Mac desktop.")
+    args=([str(ROOT/"API in Codex.exe")] if host.WINDOWS else
+          [sys.executable,"-I","-B","-X","utf8",str(ROOT/"mac_settings.py")])
     env=dict(os.environ,API_IN_CODEX_PROJECT=str(Path.cwd()))
-    child=subprocess.Popen([str(exe)]+(["--chats"] if chats else []),cwd=ROOT,env=env,
+    child=subprocess.Popen(args+(["--chats"] if chats else []),cwd=ROOT,env=env,
                            stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                            creationflags=host.NO_WINDOW)
     try:
@@ -44,8 +45,8 @@ def settings(chats=False):
 
 
 def launch(project,profile="API",thread=None):
-    if not host.WINDOWS:
-        raise L.PluginError("This desktop launcher requires Windows.")
+    if not (host.WINDOWS or host.MAC):
+        raise L.PluginError("Use a Windows or Mac desktop.")
     request={"action":"open","profile":profile,"id":thread}
     child=subprocess.Popen([sys.executable,"-I","-B","-X","utf8",str(ROOT/"native.py")],
                            cwd=project,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
@@ -66,8 +67,8 @@ def launch(project,profile="API",thread=None):
 
 def preferences(data):
     action=data.get("action")
-    if action=="remote-setup-text":
-        return {"text":remote.INSTALL}
+    if action=="device-setup":
+        return remote.device_setup(data.get("ref"))
     if action=="resolve-link":
         return remote.resolve_link(data.get("link"))
     if action=="remote-chats":
@@ -76,7 +77,8 @@ def preferences(data):
         return remote.launch(data.get("ref"),data.get("id"),data.get("intent"),
                              separate=data.get("separate",True) is not False,pasted=data.get("link"),
                              reply=data.get("reply"),check=data.get("check") is True,
-                             activate=data.get("activate") is True)
+                             activate=data.get("activate") is True,invitation=data.get("invitation"),
+                             speed=data.get("speed"))
     if action=="projects":
         return {"projects":projects.choices(native.PROFILE)}
     if action=="folder":
@@ -96,7 +98,7 @@ def preferences(data):
             return fork
         launched=launch(project,fork["profile"],fork["id"])
         if fork["profile"]=="API" and not launched.get("error"):
-            if data.get("auto",True) is True:
+            if host.WINDOWS and data.get("auto",True) is True:
                 handoff.watch(project,fork["id"])
             else:
                 handoff.disarm(project,fork["id"])
@@ -117,7 +119,7 @@ def preferences(data):
         L.preferences(data)
     elif action!="read":
         raise L.PluginError("Unsupported action.")
-    return L.state()
+    return dict(L.state(),speedNotice=native.status()["speedNotice"])
 
 
 def main(op):
@@ -130,25 +132,21 @@ def main(op):
     if op=="diagnose":
         return projects.diagnose(native.PROFILE,project_path(str(Path.cwd())))
     if op=="status":
-        if not host.WINDOWS:
+        if not (host.WINDOWS or host.MAC):
             import server_run
             return server_run.command("remote-status")
         result={"answer":"API in Codex · "+("key saved" if L.state()["ready"] else "key required")}
-        try:
-            state=json.loads((native.BASE/"status.json").read_bytes())
-            result["notice"]="Last launch · "+str(state.get("state","unknown"))+" · completed="+str(state.get("completed",0))
-        except (ValueError,OSError):
-            pass
+        result.update(native.status())
         return result
     if op=="update":
         return updater.update()
     if op=="preferences":
         return preferences(json.loads(sys.stdin.buffer.read(16384).decode("utf-8-sig")))
-    if not host.WINDOWS and op in ("run","window","connect","setup","settings","chats"):
+    if not (host.WINDOWS or host.MAC) and op in ("run","window","connect","setup","settings","chats"):
         import server_run
         return server_run.command("remote-settings")
     if op in ("run","window"):
-        if not host.WINDOWS or not L.state()["ready"]:
+        if not L.state()["ready"]:
             return settings()
         return launch(project_path(str(Path.cwd())))
     if op in ("connect","setup","settings","chats"):

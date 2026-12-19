@@ -25,7 +25,7 @@ class Fixture:
     def desktop_response(self,compact,body,begin,write):
         assert secret.encode() not in body and not compact
         data=json.loads(body)
-        self.receipt={"http":200,"requestRef":"fixture-only"}
+        self.receipt={"http":200,"requestRef":"fixture-only","serviceTier":data["service_tier"]}
         challenge=re.search(r"Reply exactly (API_OK_[a-f0-9]+)",body.decode())
         prompts=[p["text"] for m in data["input"] if m.get("role")=="user"
                  for p in m["content"] if p.get("text","").startswith("Demo ")]
@@ -73,14 +73,18 @@ def test():
     parent=os.environ["CODEX_THREAD_ID"]
     def submit(n,expected,edit=False):
         result=s.run("Demo "+str(n),edit)
+        assert result["serviceTier"]==result["requestedTier"]==("priority" if n==2 else "default")
         assert result["answer"]=="Fixture "+str(n) and result["resumed"]==(len(expected)>1)
         assert result["requests"]==(2 if n in (1,4) else 1) and result["edit"]==edit
         assert seen[-1]==["Demo "+str(i) for i in expected]
         print("Verified server turn",n,"context",expected,flush=True)
     submit(1,[1])
+    assert s.command("remote-on-fast")["speed"]=="Fast"
+    assert s.command("remote-status")["speed"]=="Fast"
     submit(2,[1,2])
     assert s.command("remote-status")["lastRun"]["http"]==200
     assert not s.command("remote-off")["active"]
+    assert s.command("remote-status")["speed"]=="Standard"
     try:
         s.run("Off",follow=True)
         raise AssertionError("Follow-up accepted after off")

@@ -53,6 +53,33 @@ class Tests(unittest.TestCase):
             self.assertNotIn(env[d.TOKEN],str(args))
             self.assertFalse(d.HOME.exists())
 
+    def test_mac_installed_bundle_and_cli(self):
+        import plistlib
+        import platform_support as host
+        bundle=self.home/"ChatGPT.app"
+        executable=bundle/"Contents/MacOS/ChatGPT"
+        cli=host.bundled_cli(bundle)[0]
+        for path in (executable,cli):
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(b"fixture")
+        metadata={"CFBundleIdentifier":"com.openai.codex","CFBundleExecutable":"ChatGPT"}
+        (bundle/"Contents/Info.plist").write_bytes(plistlib.dumps(metadata))
+        with patch.object(host,"MAC",True),patch.object(host,"WINDOWS",False),\
+                patch.object(host,"mac_bundles",return_value=[bundle]),\
+                patch("os.access",return_value=True),patch("os.get_exec_path",return_value=[]),\
+                patch("subprocess.run") as check:
+            self.assertEqual(d.codex_executable(),cli)
+            check.return_value.returncode=0
+            self.assertEqual(n.installed_app(),executable)
+            self.assertIn("/usr/bin/codesign",check.call_args.args[0])
+            check.return_value.returncode=1
+            with self.assertRaises(L.PluginError):
+                n.installed_app()
+            self.assertEqual(projects.wsl_distros(),[])
+            self.assertEqual(projects.path_type("/Users/example/project"),"Local")
+            self.assertIsNone(projects.path_type("relative"))
+            self.assertIsNone(projects.path_type("//remote/share"))
+
     def test_restart_keeps_model_and_unrelated_options(self):
         cfg=n.PROFILE/"config.toml"
         with d.Server(("127.0.0.1",0),d.Handler) as server:

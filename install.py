@@ -24,7 +24,8 @@ META = Path(".agents/plugins/marketplace.json")
 PLUGIN = ".codex-plugin/plugin.json"
 FILES = (PLUGIN, "api_in_codex.py", "ledger.py", "openai_api.py", "platform_support.py",
          "updater.py", "assets/app.svg", "desktop.py", "native.py", "projects.py", "handoff.py",
-         "remote.py", "server_run.py", "device_keys.py", "keybox.py",
+         "remote.py", "server_run.py", "device_keys.py", "keybox.py", "enrollment.py",
+         "mac_settings.py",
          "skills/api-in-codex/SKILL.md", "skills/api-in-codex/agents/openai.yaml",
          "skills/api-in-codex-setup/SKILL.md", "skills/api-in-codex-setup/agents/openai.yaml")
 if host.WINDOWS:
@@ -32,26 +33,9 @@ if host.WINDOWS:
 
 
 def find_codex():
-    folders = [Path(p.strip('"')) for p in os.get_exec_path() if p]
-    if host.WINDOWS:
-        desktop = Path(os.environ["LOCALAPPDATA"]) / "OpenAI/Codex/bin"
-        choices = [Path(os.environ["LOCALAPPDATA"]) / "Programs/OpenAI/Codex/bin/codex.exe",desktop / "codex.exe"]
-        choices += [p/"codex.exe" for p in folders if p.is_absolute()]
-        if desktop.is_dir():
-            choices += sorted(desktop.glob("*/codex.exe"), key=lambda f:f.stat().st_mtime_ns,
-                              reverse=True)
-        choices += [p/"codex.cmd" for p in folders if p.is_absolute()]
-    else:
-        choices = [p/"codex" for p in folders if p.is_absolute()]
-        if host.MAC:
-            choices += [base/app/"Contents/Resources/codex"
-                        for base in (Path("/Applications"), Path.home()/"Applications")
-                        for app in ("Codex.app", "ChatGPT.app")]
-    for candidate in choices:
-        if (candidate.is_file() and os.access(candidate, os.X_OK)
-                and not candidate.resolve().is_relative_to(ROOT)
-                and not candidate.resolve().is_relative_to(CATALOG.resolve())):
-            return candidate
+    path=host.codex_path(ROOT,CATALOG)
+    if path:
+        return path
     raise RuntimeError("Codex not found. Install a plugin-capable Codex CLI and check PATH.")
 
 
@@ -78,13 +62,18 @@ def registered():
     return False
 
 
-def shortcut(cached=None):
+def shortcut(cached=None,*,create=False):
     """Local Start Menu launcher, with no service or keyboard monitoring."""
     if not host.WINDOWS:
         return
     home=Path(os.environ.get("CODEX_HOME") or Path.home()/".codex").resolve()
     if home!=(Path.home()/".codex").resolve():
         return
+    if cached and not create:
+        # Keep previously installed shortcuts working without creating one on new devices.
+        programs=Path(os.environ["APPDATA"])/"Microsoft/Windows/Start Menu/Programs"
+        if not (programs/"API in Codex.lnk").exists():
+            return
     target=str(cached/"API in Codex.exe") if cached else ""
     env=dict(os.environ,API_IN_CODEX_SHORTCUT_TARGET=target,
              API_IN_CODEX_SHORTCUT_ROOT=str(home/"plugins/cache"/MARKET/"api-in-codex"))
@@ -149,7 +138,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.13.3":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.14.1":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint
@@ -230,14 +219,14 @@ def install(content, target, manifest, version):
 
 
 def set_server_key():
-    """Private, interactive Windows setup. Never take a secret from argv or a pipe."""
-    if not host.WINDOWS or not sys.stdin.isatty() or not sys.stderr.isatty():
-        raise RuntimeError("Use an interactive Windows terminal on the host. Never send a key in chat.")
+    """Private, interactive terminal setup. Never take a secret from argv or a pipe."""
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise RuntimeError("Use an interactive terminal on the host. Never send a key in chat.")
     import getpass
     import warnings
     import ledger
     state=ledger.state()
-    if state["ready"] and input("Replace the saved project key on this PC? [y/N] ").strip().lower()!="y":
+    if state["ready"] and input("Replace the saved project key on this device? [y/N] ").strip().lower()!="y":
         print("Existing key kept.")
         return
     try:
@@ -247,12 +236,12 @@ def set_server_key():
         ledger.preferences({"action":"save","revision":state["revision"],"key":key})
     except (EOFError,getpass.GetPassWarning,ledger.PluginError):
         raise RuntimeError("Key was not saved. Check your terminal, key and active requests.") from None
-    print("Project key saved for this Windows user.")
+    print("Project key saved for this user.")
 
 
 def main(action):
-    if sys.version_info < ((3, 11) if host.WINDOWS else (3, 10)):
-        raise RuntimeError("Python 3.11+ on Windows or Python 3.10+ on Linux is required.")
+    if sys.version_info < ((3, 11) if (host.WINDOWS or host.MAC) else (3, 10)):
+        raise RuntimeError("Python 3.11+ on Windows and Mac or Python 3.10+ on Linux is required.")
     if CATALOG.exists() and (not MARKER.is_file() or MARKER.read_text("utf-8") != OWNER):
         raise RuntimeError("Unrecognized marketplace directory. Nothing was changed.")
     if CATALOG.resolve().parent != DATA.resolve():
@@ -272,33 +261,46 @@ def main(action):
     if action == "verify":
         verify(content, target, version)
         return
-    if not host.WINDOWS and sys.platform!="linux":
-        raise RuntimeError("Use Windows for the desktop or Linux for server commands.")
-    if action not in ("install", "install-quiet"):
-        raise RuntimeError("Use install, install-quiet, verify or remove.")
-    cached = install(content, target, manifest, version)
-    if not host.WINDOWS:
+    if not (host.WINDOWS or host.MAC or sys.platform=="linux"):
+        raise RuntimeError("Use Windows, macOS or Linux.")
+    if action not in ("install", "install-quiet", "install-receiver", "install-shortcut"):
+        raise RuntimeError("Use install, install-quiet, install-receiver, verify or remove.")
+    cached=install(content,target,manifest,version)
+    if host.WINDOWS:
+        shortcut(cached,create=action=="install-shortcut")
+    if action=="install-receiver":
+        print("Receive mode · if needed, one ordinary Codex turn creates a device setup chat.",flush=True)
+        cmd=([str(cached/"ApiInCodexHost.exe")] if host.WINDOWS else
+             [sys.executable,"-I","-B","-X","utf8",str(cached/"api_in_codex.py")])
+        result=subprocess.run(cmd+["remote-prepare"],cwd=DATA,stdin=subprocess.DEVNULL,
+                              capture_output=True,timeout=180,creationflags=host.NO_WINDOW)
+        answer=json.loads(result.stdout)
+        if result.returncode or answer.get("error"):
+            raise RuntimeError("Installed. "+answer.get("error","Could not prepare a device invitation."))
+        print(answer["answer"])
+        if not answer["configured"]:
+            print("Fingerprint",answer["fingerprint"])
+            print("Setup chat",answer["link"])
+        return
+    if not (host.WINDOWS or host.MAC):
         print("Server commands installed. Use @API in Codex remote status in a connected chat.")
         return
-    shortcut(cached)
-    sys.path.insert(0, str(cached))
+    sys.path.insert(0,str(cached))
     import ledger
-    ready = ledger.state()["ready"]
-    if not ready and action == "install" and host.WINDOWS:
-        with open(os.devnull, "wb") as null:
-            window = subprocess.Popen([str(cached / "API in Codex.exe")], cwd=cached,
-                                      stdin=subprocess.DEVNULL, stdout=null, stderr=null,
-                                      creationflags=host.NO_WINDOW)
+    ready=ledger.state()["ready"]
+    if not ready and action=="install":
+        cmd=([str(cached/"API in Codex.exe")] if host.WINDOWS else
+             [sys.executable,"-I","-B","-X","utf8",str(cached/"mac_settings.py")])
+        window=subprocess.Popen(cmd,cwd=Path.home(),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,creationflags=host.NO_WINDOW)
         try:
             if window.wait(timeout=0.6):
                 raise RuntimeError("Installed, but setup failed to open. Use @API in Codex setup.")
         except subprocess.TimeoutExpired:
             pass
     if not ready:
-        print("Enter your project key only in Windows settings. Open it with @API in Codex setup."
-              if host.WINDOWS else host.setup_hint())
-    print("Use @API in Codex status in a new local chat. Restart Codex if the plugin is missing.")
-    print("Choose @API in Codex and select Run with new chat or Continue with chat.")
+        print("Enter your project key only in local Settings. Open it with @API in Codex setup.")
+    print("In a new local chat, choose @API in Codex and select Run.")
 
 
 if __name__ == "__main__":

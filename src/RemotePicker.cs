@@ -9,13 +9,16 @@ using Row=System.Collections.Generic.Dictionary<string,object>;
 
 internal sealed partial class Settings {
     Row remote;
-    ListBox remoteChats;
-    TextBox remoteLink;
-    TextBox deviceReply;
-    bool sharing;
+    ComboBox remoteChats, invitations;
+    TextBox remoteLink,deviceReply;
+    bool sharing,checking;
+    readonly System.Windows.Threading.DispatcherTimer waitForDevice=
+        new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromSeconds(5)};
+    DateTime waitUntil;
 
     void InitializeRemote() {
-        remoteChats=Find<ListBox>("RemoteChats");
+        remoteChats=Find<ComboBox>("RemoteChats");
+        invitations=Find<ComboBox>("Invitations");
         remoteLink=Find<TextBox>("RemoteLink");
         deviceReply=Find<TextBox>("DeviceReply");
         DataObject.AddPastingHandler(deviceReply,(s,e)=>{
@@ -27,24 +30,30 @@ internal sealed partial class Settings {
             deviceReply.Text=codes[0].Value;Notice("");
         });
         deviceReply.TextChanged+=(s,e)=>RemoteControls();
-        Button("ShareKey").Click+=(s,e)=>ShowTransfer(!sharing);
+        Button("DeviceSetup").Click+=(s,e)=>ShowTransfer(!sharing);
         Button("RequestCode").Click+=(s,e)=>RemoteAction("offer");
         Button("ApproveKey").Click+=(s,e)=>RemoteAction("approve");
         Button("RemoteOpen").Click+=(s,e)=>RemoteAction("open");
-        Button("RemoteRun").Click+=(s,e)=>RemoteAction("run");
+        Button("RemoteRun").Click+=(s,e)=>RemoteAction(Existing()?"run":"new");
         Button("RemoteSetup").Click+=(s,e)=>RemoteAction("setup");
-        Button("RemoteNew").Click+=(s,e)=>RemoteAction("new");
         Button("RemoteRefresh").Click+=(s,e)=>RefreshRemote(null);
+        Button("PrepareDevice").Click+=(s,e)=>RemoteAction(invitations.Items.Count>0?"register":"prepare");
+        Button("CheckDevice").Click+=(s,e)=>CheckDevice();
+        Find<RadioButton>("Fresh").Checked+=(s,e)=>{remoteLink.Clear();RemoteControls();};
+        Find<RadioButton>("Existing").Checked+=(s,e)=>RemoteControls();
+        Find<RadioButton>("Fast").Checked+=(s,e)=>RemoteControls();
+        Find<RadioButton>("Standard").Checked+=(s,e)=>RemoteControls();
+        invitations.SelectionChanged+=(s,e)=>RemoteControls();
         remoteLink.TextChanged+=(s,e)=>RemoteControls();
         remoteChats.SelectionChanged+=(s,e)=>RemoteControls();
-        remoteChats.MouseDoubleClick+=(s,e)=>{
-            if(ItemsControl.ContainerFromElement(remoteChats,e.OriginalSource as DependencyObject)!=null)
-                RemoteAction("open");
+        waitForDevice.Tick+=(s,e)=>{
+            if(closed || !sharing || DateTime.UtcNow>waitUntil){waitForDevice.Stop();return;}
+            CheckDevice();
         };
-        KeyEventHandler enter=(s,e)=>{if(e.Key==Key.Enter){RemoteAction("open");e.Handled=true;}};
-        remoteLink.KeyDown+=enter;
-        remoteChats.KeyDown+=enter;
+        win.Closed+=(s,e)=>waitForDevice.Stop();
     }
+
+    bool Existing() {return Find<RadioButton>("Existing").IsChecked==true;}
 
     void ShowRemote(Row row,string desired=null) {
         remote=row;
@@ -52,10 +61,12 @@ internal sealed partial class Settings {
         secret.Clear();
         remoteChats.Items.Clear();
         remoteLink.Clear();
-        Button("Browse").Content="Back";
-        Label("Subtitle").Text="Remote  ·  Paired device";
+        Find<RadioButton>(desired==null?"Fresh":"Existing").IsChecked=true;
+        Find<RadioButton>("Standard").IsChecked=true;
+        Button("Browse").Content="Change";
+        Label("Subtitle").Text="Remote  ·  Text relay";
         Label("Folder").Text=Text(row,"name");
-        Label("PathLabel").Text=Text(row,"path");
+        Label("PathLabel").Text="Device "+Text(row,"device")+"  ·  "+Text(row,"path");
         Label("PathLabel").ToolTip=Text(row,"path");
         Find<StackPanel>("ProjectPicker").Visibility=Visibility.Collapsed;
         Find<StackPanel>("RemotePanel").Visibility=Visibility.Visible;
@@ -70,7 +81,7 @@ internal sealed partial class Settings {
         Label("Folder").Text=new DirectoryInfo(project).Name;
         Label("PathLabel").Text=project;
         Label("PathLabel").ToolTip=project;
-        Label("Subtitle").Text="Separate desktop profile  ·  Project API billing";
+        Label("Subtitle").Text="New chat  ·  Project API";
         Button("Browse").Content="Cancel";
         Find<StackPanel>("RemotePanel").Visibility=Visibility.Collapsed;
         Find<StackPanel>("ProjectPicker").Visibility=Visibility.Visible;
@@ -78,97 +89,137 @@ internal sealed partial class Settings {
     }
 
     string SelectedRemoteId() {
-        var selected=remoteChats.SelectedItem as ListBoxItem;
+        var selected=remoteChats.SelectedItem as ComboBoxItem;
         return selected==null?null:Text((Row)selected.Tag,"id");
     }
 
     void ShowTransfer(bool show) {
         sharing=show;
+        waitForDevice.Stop();
+        invitations.Items.Clear();
         deviceReply.Clear();
+        Find<Expander>("Manual").IsExpanded=false;
         Find<CheckBox>("VerifyCopy").IsChecked=Find<CheckBox>("StartCopy").IsChecked=false;
-        Find<StackPanel>("Transfer").Visibility=show?Visibility.Visible:Visibility.Collapsed;
-        Button("ShareKey").Content=show?"Cancel":"Share key";
-        if(show) {
-            Label("TransferDevice").Text="Device "+Text(remote,"device");
-            Button("RequestCode").BringIntoView();
-        }
-        RemoteControls();
+        Find<StackPanel>("SetupPanel").Visibility=show?Visibility.Visible:Visibility.Collapsed;
+        Find<DockPanel>("RemoteActions").Visibility=show?Visibility.Collapsed:Visibility.Visible;
+        Find<DockPanel>("RemoteSpeed").Visibility=show?Visibility.Collapsed:Visibility.Visible;
+        Button("DeviceSetup").Content=show?"Close setup  ⌃":"Device setup  ⌄";
+        Notice("");RemoteControls();
+        if(show)CheckDevice();
+    }
+
+    async void CheckDevice() {
+        if(choosingBusy || checking || remote==null || !sharing || closed)return;
+        Row selected=remote;
+        string reference=Text(selected,"ref");
+        checking=true;RemoteControls();
+        try {
+            Row result=await Task.Run(()=>Exchange(new {action="device-setup",@ref=reference}));
+            if(closed || !sharing || remote!=selected)return;
+            invitations.Items.Clear();
+            foreach(Row item in (IList)result["invitations"]) {
+                invitations.Items.Add(new ComboBoxItem{Tag=item,Content="Fingerprint   "+Text(item,"fingerprint")});
+            }
+            if(invitations.Items.Count==1)invitations.SelectedIndex=0;
+            if(invitations.Items.Count>0){waitForDevice.Stop();Notice("");}
+        } catch(Exception ex) {
+            if(!closed && sharing && selected==remote){invitations.Items.Clear();Notice(ex.Message,true);}
+        } finally {checking=false;if(!closed)RemoteControls();}
     }
 
     void RemoteControls() {
         if(remote==null)return;
-        bool link=remoteLink.Text.Trim().Length>0;
+        bool existing=Existing(),link=existing && remoteLink.Text.Trim().Length>0;
         bool selected=remoteChats.SelectedItem!=null;
+        bool available=!choosingBusy && !sharing;
         Label("LinkHint").Visibility=link?Visibility.Hidden:Visibility.Visible;
-        remoteChats.IsEnabled=!choosingBusy && !link && !sharing;
-        remoteLink.IsEnabled=Button("RemoteRefresh").IsEnabled=!choosingBusy && !sharing;
-        Button("Browse").IsEnabled=Find<CheckBox>("SeparateRemote").IsEnabled=!choosingBusy;
-        Button("RemoteOpen").IsEnabled=!choosingBusy && !sharing && (selected||link);
+        Find<Border>("PasteLink").Visibility=existing && !sharing?Visibility.Visible:Visibility.Collapsed;
+        Label("RemoteLabel").Text=existing?"Chat":"Send request via";
+        remoteChats.IsEnabled=available && !link;
+        remoteLink.IsEnabled=Button("RemoteRefresh").IsEnabled=available;
+        Button("Browse").IsEnabled=!choosingBusy;
+        Find<RadioButton>("Fresh").IsEnabled=Find<RadioButton>("Existing").IsEnabled=available;
+        Find<RadioButton>("Fast").IsEnabled=Find<RadioButton>("Standard").IsEnabled=available;
+        Label("RateHint").Text=Find<RadioButton>("Fast").IsChecked==true?"Higher API rate":"Fast costs more";
+        Button("RemoteOpen").Visibility=existing?Visibility.Visible:Visibility.Collapsed;
+        Button("RemoteOpen").IsEnabled=available && (selected||link);
         bool pairedLink=link && remoteLink.Text.Trim().StartsWith("codex://threads/",StringComparison.Ordinal)
             && remoteLink.Text.Contains("?hostId=");
-        Button("RemoteRun").IsEnabled=!choosingBusy && !sharing && ((selected && !link) || pairedLink);
-        Button("RemoteNew").IsEnabled=Button("RemoteSetup").IsEnabled=!choosingBusy && !sharing && selected && !link;
-        Button("ShareKey").IsEnabled=!choosingBusy && (sharing || (ready && selected && !link));
-        Button("ShareKey").ToolTip=ready?"Copy to this paired computer":"Save a project key on this PC first.";
+        Button("RemoteRun").IsEnabled=available && ((selected && !link) || pairedLink);
+        Button("RemoteRun").Content=existing?"Run here  ↗":"Run  ↗";
+        Button("RemoteSetup").IsEnabled=!choosingBusy && sharing && selected && !link;
+        Button("DeviceSetup").IsEnabled=!choosingBusy && !link;
+        bool manual=!choosingBusy && sharing && ready && selected && !link;
         deviceReply.IsEnabled=Button("RequestCode").IsEnabled=Find<CheckBox>("VerifyCopy").IsEnabled=
-            Find<CheckBox>("StartCopy").IsEnabled=!choosingBusy && sharing;
+            Find<CheckBox>("StartCopy").IsEnabled=manual;
         Label("ReplyHint").Visibility=deviceReply.Text.Length==0?Visibility.Visible:Visibility.Hidden;
-        Button("ApproveKey").IsEnabled=!choosingBusy && sharing &&
+        Button("ApproveKey").IsEnabled=manual &&
             System.Text.RegularExpressions.Regex.IsMatch(deviceReply.Text.Trim(),@"^AIC1R_[a-zA-Z0-9_-]{160}$");
-        Button("RemoteOpen").Content=link?"Open link  ↗":"Open chat  ↗";
-        Label("RemoteInfo").Text=link?"Confirm the folder in Codex. A full link from this device also supports a Run draft.":
-            !selected?"Select a chat or paste a link. For a first chat, open the project in Codex.":
-            "Add your first task to the Run draft and send it. Codex relays text to the server API. Type API off to stop.";
+        Label("RemoteInfo").Text=sharing?"Confirm that this is your device.":
+            link?"Open resumes this chat. Run here needs a full link from this device.":
+            !selected?"Start a chat in this project in Codex, then refresh. You can also paste a link under Existing chat.":
+            existing?"Run here prepares an API draft. Add a task and send it. Open resumes the chat as it is.":
+            "Send the draft here, then follow the link to your new API chat.";
+        bool pending=invitations.Items.Count>0;
+        invitations.Visibility=pending?Visibility.Visible:Visibility.Collapsed;
+        invitations.IsEnabled=Button("CheckDevice").IsEnabled=!checking && !choosingBusy;
+        Button("PrepareDevice").IsEnabled=ready && !checking && !choosingBusy &&
+            (pending?invitations.SelectedItem!=null:selected);
+        Button("PrepareDevice").Content=pending?"Review device  ↗":"Prepare device  ↗";
+        Label("SetupText").Text=!ready?"Save a key in local Settings before sharing it.":checking?"Checking this device…":
+            pending?"Compare all four groups with the receiving computer. Approve once, then send the encrypted draft in the setup chat.":
+            waitForDevice.IsEnabled?"Send the setup request in Codex. Waiting for the device invitation…":
+            "No invitation found. Receive mode creates one setup chat using a regular Codex turn. If needed, send an install request below.";
     }
 
     void DisplayRemote(IList rows,string id) {
         foreach(Row chat in rows) {
-            var line=new DockPanel();
-            var date=new TextBlock {Text=Text(chat,"date"),FontSize=11,Foreground=Paint("#666666"),
-                Margin=new Thickness(8,0,0,0),VerticalAlignment=VerticalAlignment.Center};
-            DockPanel.SetDock(date,Dock.Right);
-            line.Children.Add(date);
-            line.Children.Add(new TextBlock {Text=Text(chat,"name"),TextTrimming=TextTrimming.CharacterEllipsis});
-            var item=new ListBoxItem {Content=line,Tag=chat,ToolTip=Text(chat,"name")};
+            string title=Text(chat,"name");
+            var item=new ComboBoxItem{Content=new TextBlock{Text=title,MaxWidth=365,TextTrimming=TextTrimming.CharacterEllipsis},
+                                      Tag=chat,ToolTip=title+"\n"+Text(chat,"date")};
             remoteChats.Items.Add(item);
             if(Text(chat,"id")==id)remoteChats.SelectedItem=item;
         }
-        int count=remoteChats.Items.Count;
-        Label("RemoteCount").Text=count+(count==1?" chat":" chats")+"  ·  Cached here";
-        if(count==1)remoteChats.SelectedIndex=0;
-        if(remoteChats.SelectedItem!=null)remoteChats.ScrollIntoView(remoteChats.SelectedItem);
+        if(remoteChats.Items.Count>0 && id==null)remoteChats.SelectedIndex=0;
+        if(id!=null && remoteChats.SelectedItem==null)Notice("This chat is no longer indexed. Paste the link or select another chat.",true);
     }
 
     async void RefreshRemote(string desired) {
         if(choosingBusy || remote==null)return;
         string id=desired??SelectedRemoteId(),reference=Text(remote,"ref");
-        choosingBusy=true;RemoteControls();Notice("");
+        choosingBusy=true;RemoteControls();Notice("Loading chats…");
         remoteChats.Items.Clear();
-        Label("RemoteCount").Text="Updating…";
         try {
             Row data=await Task.Run(()=>Exchange(new {action="remote-chats",@ref=reference}));
             if(closed)return;
-            DisplayRemote((IList)data["chats"],id);
+            Notice("");DisplayRemote((IList)data["chats"],id);
         } catch(Exception ex) {
-            if(!closed){Label("RemoteCount").Text="Unavailable";Notice(ex.Message,true);}
+            if(!closed)Notice(ex.Message,true);
         } finally {choosingBusy=false;if(!closed)RemoteControls();}
     }
 
     async void RemoteAction(string intent) {
         if(choosingBusy || remote==null)return;
         string id=SelectedRemoteId(),link=remoteLink.Text.Trim();
-        if(id==null && link.Length==0 || intent!="open" && intent!="run" && link.Length>0)return;
+        var device=invitations.SelectedItem as ComboBoxItem;
+        if(intent=="register"){
+            if(device==null || checking || !sharing)return;
+            id=null;link="";
+        } else if(id==null && link.Length==0 || intent!="open" && intent!="run" && link.Length>0)return;
         var request=new {action="remote-open",@ref=Text(remote,"ref"),id=id,intent=intent,link=link,
+            speed=intent=="run"||intent=="new"?(Find<RadioButton>("Fast").IsChecked==true?"fast":"standard"):null,
+            invitation=intent=="register"?Text((Row)device.Tag,"ref"):null,
             reply=intent=="approve"?deviceReply.Text.Trim():null,check=Find<CheckBox>("VerifyCopy").IsChecked==true,
-            activate=Find<CheckBox>("StartCopy").IsChecked==true,
-            separate=Find<CheckBox>("SeparateRemote").IsChecked==true};
+            activate=Find<CheckBox>("StartCopy").IsChecked==true,separate=true};
         choosingBusy=true;RemoteControls();Notice("Opening…");
         try {
             Row result=await Task.Run(()=>Exchange(request));
             if(!closed){
                 Notice(Text(result,"answer"));
                 if(intent=="offer")deviceReply.Clear();
-                else win.Close();
+                else if(intent=="prepare"){
+                    waitUntil=DateTime.UtcNow.AddMinutes(4);waitForDevice.Start();
+                } else win.Close();
             }
         } catch(Exception ex){if(!closed)Notice(ex.Message,true);}
         finally {choosingBusy=false;if(!closed)RemoteControls();}

@@ -34,7 +34,7 @@ class ProjectClient:
         self.timer=threading.Timer(100,self.process.kill)
         self.timer.start()
         try:
-            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.13.3"),
+            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.14.1"),
                                         capabilities=dict(experimentalApi=True)))
             self.call("initialized",{},False)
             return self
@@ -86,6 +86,8 @@ WSL=re.compile(r"^\\\\(?:wsl\.localhost|wsl\$)\\([^\\/:]+)(?:\\.*)?$",re.I)
 
 def wsl_distros():
     """List installed distributions without starting one."""
+    if not host.WINDOWS:
+        return []
     try:
         exe=Path(os.environ["SystemRoot"])/"System32/wsl.exe"
         if not exe.is_file():
@@ -104,6 +106,8 @@ def wsl_distros():
 def path_type(value):
     if not isinstance(value,str) or any(ord(c)<32 for c in value):
         return None
+    if host.MAC:
+        return "Local" if value.startswith("/") and not value.startswith("//") else None
     clean=value.removeprefix("\\\\?\\").replace("/","\\")
     if re.match(r"^[A-Za-z]:\\",clean) and ":" not in clean[2:]:
         return "Local"
@@ -116,7 +120,7 @@ def local_root(value):
     kind=path_type(value)
     if not kind:
         return None
-    clean=value.removeprefix("\\\\?\\").replace("/","\\")
+    clean=value if host.MAC else value.removeprefix("\\\\?\\").replace("/","\\")
     if kind=="WSL" and WSL.fullmatch(clean)[1].casefold() not in {v.casefold() for v in wsl_distros()}:
         return None
     root=Path(clean)

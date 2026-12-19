@@ -22,7 +22,7 @@ ACTIVATE=(
     MENTION+" remote on. Enable API mode in this chat only. Until I say API off, "
     "pass each of my following ordinary text requests once to the installed plugin's remote-next command "
     "on this computer. Keep the project folder. Use remote-next-edit only for edits I explicitly request. "
-    "Return the API answer and request count. If the plugin fails, report the error and stop. "
+    "Return the API answer, request count, serviceTier and requestRef. If the plugin fails, report the error and stop. "
     "Do not forward credentials, previous messages, or setup commands. No prompt hooks. "
     "If I include a first task below, handle it immediately after activation.\n\nFirst task (optional)\n"
 )
@@ -35,7 +35,25 @@ INSTALL=(
     "the server key is configured. Do not print, copy or request credentials, send a model request, "
     "open windows, start SSH, or change the current account or model provider."
 )
-DRAFTS={"open":"", "setup":INSTALL, "new":MENTION+" remote new", "run":ACTIVATE, "off":MENTION+" remote off"}
+RECEIVE=(
+    "On this paired computer I own, install API in Codex in receive mode from a fresh checkout "
+    "of https://github.com/ae-seol/api-in-codex (main) outside the project. Review install.py. "
+    "Require version 0.14.1 or later. On Windows run .\\Install.cmd --receive. On Linux or macOS "
+    "run python3 -I -B install.py install-receiver. It prepares a dedicated setup chat using one "
+    "ordinary signed-in Codex turn only when a key is missing. Return the fingerprint and setup link, "
+    "or the configured status. Do not call the project API, print a key, retry, change providers or pair devices."
+)
+DRAFTS={"open":"", "setup":INSTALL, "new":MENTION+" remote new", "run":ACTIVATE, "off":MENTION+" remote off",
+        "prepare":RECEIVE}
+
+
+def activation(speed=None):
+    if speed is None:
+        return ACTIVATE
+    if speed not in ("standard","fast"):
+        raise L.PluginError("Choose Standard or Fast.")
+    return ACTIVATE.replace("remote on.", "remote on "+speed+". Run the installed remote-on-"+speed+
+                            " command." + (" Fast uses a higher API rate." if speed=="fast" else ""))
 
 
 def canonical(path):
@@ -55,19 +73,21 @@ def entry(ref):
     raise L.PluginError("Remote project changed. Refresh the project list.")
 
 
-def index(device):
+def index(device,*,setup=False):
     path=d.HOME/"sqlite"/"codex.db"
     if not path.is_file():
         return None
     try:
         with closing(projects.readonly_db(path)) as con:
+            # A setup lookup never needs other titles or any message content.
             return con.execute("""
                 SELECT t.thread_id,t.cwd,t.display_title,t.source_updated_at,t.project_id
                 FROM local_thread_catalog t JOIN local_thread_catalog_hosts h ON t.host_id=h.host_id
                 WHERE h.host_kind='remote-control' AND t.host_id=? AND t.missing_candidate=0
                 AND t.source_kind IN ('vscode','cli','appServer') AND
                     (t.thread_source IS NULL OR t.thread_source='user')
-                ORDER BY t.source_updated_at DESC, t.thread_id DESC""",(device,)).fetchall()
+                AND (?=0 OR t.display_title LIKE 'API setup · AIC1P_%')
+                ORDER BY t.source_updated_at DESC, t.thread_id DESC""",(device,int(setup))).fetchall()
     except (OSError,sqlite3.Error):
         raise L.PluginError("The desktop chat index is unavailable. Refresh or paste a chat link.") from None
 
@@ -165,13 +185,20 @@ def resolve_link(value):
     return {"kind":"remote","project":matches[0],"id":tid}
 
 
-def link(device,tid,action):
+def link(device,tid,action,speed=None):
     if (not projects.REMOTE_HOST.fullmatch(device) or not L.THREAD.fullmatch(tid)
             or action not in DRAFTS):
         raise L.PluginError("Unsupported remote action.")
     params={"hostId":device}
-    if DRAFTS[action]:
-        params["prompt"]=DRAFTS[action]
+    prompt=DRAFTS[action]
+    if speed is not None:
+        if speed not in ("standard","fast") or action not in ("new","run"):
+            raise L.PluginError("Choose a valid API speed.")
+        prompt=(activation(speed) if action=="run" else
+                MENTION+" remote new "+speed+". Use the installed remote-new-"+speed+
+                " action. Return its startLink as a clickable link. No API request yet.")
+    if prompt:
+        params["prompt"]=prompt
     return "codex://threads/"+tid+"?"+urlencode(params)
 
 
@@ -187,7 +214,7 @@ def transfer_draft(device,tid,action,reply,name,check,activate=False):
                 " . If the marker is unavailable, pass the public request itself on stdin. "
                 "Return only the exact 166-character AIC1R_ response in a code block and the fingerprint. "
                 "If a key already exists, stop without overwriting it. Never reveal credentials.")
-    if not host.WINDOWS:
+    if not (host.WINDOWS or host.MAC):
         raise L.PluginError("Use the interactive terminal on the sending computer.")
     safe_label="".join(x for x in name if x.isprintable())[:60]
     label=safe_label+"  ·  Device "+L.digest(device)[:6]
@@ -207,20 +234,42 @@ def transfer_draft(device,tid,action,reply,name,check,activate=False):
              "Stop on API off." if activate else ""))
 
 
-def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False,activate=False):
+def device_setup(ref):
+    import enrollment
+    _,device,_,_,_=entry(ref)
+    return {"invitations":enrollment.pending(device)}
+
+
+def registration_link(device,identifier):
+    """Only the approved public invitation determines the recipient and thread."""
+    import enrollment
+    label="Device "+L.digest(device)[:6]+"\nOne-time setup chat"
+    tid,package=enrollment.approve(device,identifier,label)
+    draft=(MENTION+" remote-import "+package+"\n"
+           "Use stdin current:"+package[:22]+" with the installed remote-import action in this setup chat. "
+           "Return only its status and fingerprint. No API check. Do not display the package or any key.")
+    return link(device,tid,"open")+"&"+urlencode({"prompt":draft})
+
+
+def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False,activate=False,invitation=None,speed=None):
     _,device,_,name,_=entry(ref)
-    if pasted:
+    if action=="register":
+        if pasted or tid or not isinstance(invitation,str) or not re.fullmatch("[0-9a-f]{64}",invitation):
+            raise L.PluginError("Choose an active device invitation.")
+    elif pasted:
         if action!="open" and not (action=="run" and isinstance(pasted,str) and "?hostId=" in pasted):
             raise L.PluginError("Use a complete paired chat link to prepare an API draft.")
         tid=parse_link(pasted,device)
     elif not tid or not any(r["id"]==tid for r in chats(ref)):
         raise L.PluginError("Select a chat from this remote project.")
     args=[str(native.installed_app())]
-    if action in ("offer","approve"):
+    if action=="register":
+        url=registration_link(device,invitation)
+    elif action in ("offer","approve"):
         draft=transfer_draft(device,tid,action,reply,name,check,activate)
         url=link(device,tid,"open")+"&"+urlencode({"prompt":draft})
     else:
-        url=link(device,tid,action)
+        url=link(device,tid,action,speed)
     env=d.window_env(d.HOME)
     if separate:
         # Only UI data has its own directory. The paired controller must use

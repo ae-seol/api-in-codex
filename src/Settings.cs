@@ -24,7 +24,7 @@ internal sealed partial class Settings {
     readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(25)};
     internal readonly Window win;
     string project,requestedChat;
-    bool ready,busy,loading,closed;
+    bool ready,busy,loading,closed,editing;
     int revision,version;
 
     T Find<T>(string name) where T:class {return (T)win.FindName(name);}
@@ -48,6 +48,7 @@ internal sealed partial class Settings {
         SetFolder(project);
         InitializePicker();
         secret.PasswordChanged+=(s,e)=>Controls();
+        Button("EditKey").Click+=(s,e)=>{editing=!editing;secret.Clear();Controls();if(editing)secret.Focus();};
         Button("KeyAction").Click+=(s,e)=>KeyAction();
         Button("Run").Click+=(s,e)=>Start(false);
         Button("Expand").Click+=(s,e)=>Toggle();
@@ -87,7 +88,11 @@ internal sealed partial class Settings {
         bool entered=secret.SecurePassword.Length>0;
         Label("Hint").Visibility=entered?Visibility.Hidden:Visibility.Visible;
         Button("Run").IsEnabled=!busy && (ready||entered);
-        Button("Run").Content=busy?"Working…":entered?"Save and run  ↗":"Run with new chat  ↗";
+        Button("Run").Content=busy?"Working…":entered?"Save and run  ↗":"Run  ↗";
+        Button("EditKey").Visibility=ready?Visibility.Visible:Visibility.Collapsed;
+        Button("EditKey").Content=editing?"Cancel":"Edit";
+        Button("EditKey").IsEnabled=!busy;
+        Find<DockPanel>("KeyPanel").Visibility=!ready||editing?Visibility.Visible:Visibility.Collapsed;
         Button("Expand").IsEnabled=!busy;
         Button("Browse").IsEnabled=!busy && !choosingBusy;
         Button("KeyAction").Content=entered||!ready?"Save":"Remove";
@@ -99,9 +104,9 @@ internal sealed partial class Settings {
         string source=api?"API":"Codex",target=api?"Codex":"API";
         Button("Open").ToolTip="Resume this chat in "+source+". No copy.";
         Button("Branch").IsEnabled=Button("Open").IsEnabled && (api||ready);
-        Button("Branch").Content="Continue in "+target;
+        Button("Branch").Content="Fork to "+target;
         Button("Branch").ToolTip="Create a separate "+target+" chat with this history.";
-        if(selected!=null)Label("ListInfo").Text="Open original resumes in "+source+". Continue creates a copy in "+target+".";
+        if(selected!=null)Label("ListInfo").Text="Fork copies the selected history to "+target+".";
         Find<CheckBox>("Return").Visibility=selected!=null&&!api?Visibility.Visible:Visibility.Collapsed;
         Button("Refresh").IsEnabled=!busy && !loading;
         Find<CheckBox>("Related").IsEnabled=!busy && !loading;
@@ -110,7 +115,9 @@ internal sealed partial class Settings {
     void Load(Row state) {
         revision=Convert.ToInt32(state["revision"]);
         ready=(bool)state["ready"];
-        Label("KeyState").Text=ready?"Saved on this PC":"Required";
+        editing=false;
+        Label("KeyState").Text=ready?"Saved":"Required";
+        Label("SpeedNotice").Text=Text(state,"speedNotice");
         Label("Hint").Text=ready?"••••••••••••":"sk-proj-…";
         secret.Clear();
         Controls();
@@ -163,7 +170,7 @@ internal sealed partial class Settings {
         Row row=selected?(Row)((ListBoxItem)chats.SelectedItem).Tag:null;
         bool auto=branch && Text(row,"profile")=="Codex" && Find<CheckBox>("Return").IsChecked==true;
         if(branch && MessageBox.Show(win,
-            "Continue in "+(Text(row,"profile")=="API"?"Codex":"API")+"? This copies the conversation and its required parent history. Earlier messages and tool results may be sent to that provider when you continue."+
+            "Fork to "+(Text(row,"profile")=="API"?"Codex":"API")+"? This copies the conversation and its required parent history. Earlier messages and tool results may be sent to that provider when you continue."+
             (auto?"\n\nWhen the API window closes, a new Codex branch will include your additional turns.":"")+
             "\n\nThe original stays unchanged.","Continue chat",MessageBoxButton.OKCancel,
             MessageBoxImage.Information,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
@@ -182,7 +189,7 @@ internal sealed partial class Settings {
         var panel=Find<StackPanel>("ChatPanel");
         bool active=panel.Visibility==Visibility.Collapsed;
         panel.Visibility=active?Visibility.Visible:Visibility.Collapsed;
-        Button("Expand").Content=active?"Continue with chat  ⌃":"Continue with chat  ⌄";
+        Button("Expand").Content=active?"Chats  ⌃":"Chats  ⌄";
         if(active){timer.Start();Refresh();}else{timer.Stop();Label("Count").Text="Codex + API";}
     }
 

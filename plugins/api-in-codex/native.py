@@ -1,4 +1,4 @@
-"""Launch the installed Windows desktop app in a separate, API-backed profile."""
+"""Launch the installed desktop app in a separate, API-backed profile."""
 from __future__ import annotations
 
 import json
@@ -25,6 +25,32 @@ MARKER="# API in Codex · isolated desktop"
 
 
 def installed_app():
+    if host.MAC:
+        import plistlib
+        for bundle in host.mac_bundles():
+            try:
+                contents=bundle/"Contents"
+                info=plistlib.loads((contents/"Info.plist").read_bytes())
+                if info.get("CFBundleIdentifier") not in ("com.openai.codex","com.openai.chat"):
+                    continue
+                name=info["CFBundleExecutable"]
+                if name not in ("ChatGPT","Codex"):
+                    continue
+                path=contents/"MacOS"/name
+                if (not path.is_file() or path.resolve()!=path or not os.access(path,os.X_OK)
+                        or not any(p.is_file() for p in host.bundled_cli(bundle))):
+                    continue
+                # Only launch a signed desktop bundle in an Applications folder.
+                test=subprocess.run(["/usr/bin/codesign","--verify","--strict",
+                                     '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"',
+                                     str(bundle)],stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
+                if test.returncode==0:
+                    return path
+            except (KeyError,OSError,ValueError,plistlib.InvalidFileException,subprocess.TimeoutExpired):
+                continue
+        raise L.PluginError("A signed Codex desktop app is required in Applications.")
+    if not host.WINDOWS:
+        raise L.PluginError("Use the desktop launcher on Windows or macOS.")
     ps=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
     query=("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
            "$p=Get-AppxPackage -Name OpenAI.Codex | Where-Object { $_.PublisherId -eq '2p2nqsd0c76g0' } "
@@ -42,12 +68,48 @@ def installed_app():
 
 
 def model_catalog():
-    # Never add aliases or expose a hidden model in the official picker.
+    # Source only real, listed API models from the regular Codex catalog.
     rows=[r for r in d.models() if r.get("visibility")=="list" and r.get("supported_in_api") is True
-          and re.fullmatch(r"gpt-[a-z0-9.-]+",r.get("slug",""))]
+          and re.fullmatch(r"gpt-[a-z0-9.-]+",r.get("slug",""))
+          and not r["slug"].endswith(("-api-fast","-api-ultrafast"))]
     if not rows or d.MODEL not in {m["slug"] for m in rows}:
         raise L.PluginError("Astra 6.3 is missing from your current Codex catalog.")
     return rows
+
+
+def picker(rows):
+    """Explicit speed choices for custom-provider windows without a speed button."""
+    entries=[]
+    routes={}
+    slugs={row["slug"] for row in rows}
+    for row in rows:
+        model=row["slug"]
+        if model in routes:
+            continue
+        advertised=set(row.get("additional_speed_tiers") or ())
+        advertised.update(x.get("id") for x in row.get("service_tiers") or () if isinstance(x,dict))
+        speeds=[("Standard","default")]
+        if advertised.intersection(("priority","fast")):
+            speeds.append(("Fast","priority"))
+        if "ultrafast" in advertised and model in {"gpt-6.2-sol","gpt-6.2-astra","gpt-6-astra","gpt-6.1-sol"}:
+            speeds.append(("Ultrafast","ultrafast"))
+        for speed,tier in speeds:
+            choice=model if tier=="default" else model+"-api-"+speed.lower()
+            if choice!=model and choice in slugs:
+                raise L.PluginError("Duplicate speed entry in the Codex catalog.")
+            # Keep all capabilities and effort levels. Avoid a second, conflicting
+            # speed toggle when an app version also shows the native control.
+            item=dict(row,slug=choice,priority=len(entries)+1,additional_speed_tiers=[],service_tiers=[])
+            item.pop("default_service_tier",None)
+            if len(speeds)>1:
+                label=(row.get("display_name") or model).replace("-Astra"," Astra").replace("-Sol"," Sol")
+                item["display_name"]=label+" · "+speed
+            if choice!=model:
+                item.update(availability_nux=None,upgrade=None,
+                            description=speed+" processing for "+model+". Higher API rates apply.")
+            entries.append(item)
+            routes[choice]=(model,tier)
+    return entries,routes
 
 
 def atomic_write(path,data):
@@ -83,17 +145,15 @@ def configure(profile,server,rows):
         if n!=1:
             raise L.PluginError("Check the isolated API provider.")
     else:
+        features="[features]\nprefer_mxc = true\n\n" if host.WINDOWS else ""
         text=f"""{MARKER}
 model_provider = "{PROVIDER}"
 model = "{d.MODEL}"
 model_reasoning_effort = "max"
-service_tier = "fast"
+service_tier = "default"
 model_catalog_json = {json.dumps(str(catalog),ensure_ascii=False)}
 
-[features]
-prefer_mxc = true
-
-[shell_environment_policy]
+{features}[shell_environment_policy]
 exclude = ["{d.TOKEN}"]
 
 [model_providers.{PROVIDER}]
@@ -111,9 +171,11 @@ stream_max_retries = 0
             or p.get("requires_openai_auth") or p.get("auth") or p.get("gateway_oauth")
             or p.get("wire_api")!="responses"):
         raise L.PluginError("API provider mismatch. Nothing launched.")
-    atomic_write(catalog,L.encode({"models":rows}))
+    entries,routes=picker(rows)
+    atomic_write(catalog,L.encode({"models":entries}))
     atomic_write(config,text.encode("utf8"))
     server.native_models=frozenset(m["slug"] for m in rows)
+    server.routes=routes
 
 
 def arguments(app,project,thread=None):
@@ -133,6 +195,42 @@ def report(data):
     atomic_write(BASE/"status.json", L.encode(data))
 
 
+def status():
+    """Profile-wide last response, including explicit requests that were downgraded."""
+    notice="Choose speed in the API window’s model picker."
+    try:
+        state=json.loads((BASE/"status.json").read_bytes())
+        if state.get("provider")!=PROVIDER:
+            return {"speedNotice":notice}
+        phase=state.get("state")
+        if phase not in ("starting","running","closed"):
+            return {"speedNotice":notice}
+        result={"notice":"Last launch · "+phase+" · completed="+str(int(state.get("completed",0)))}
+        if phase=="running" and "pickerChoices" not in state:
+            notice="Restart the API window once to load speed choices."
+        last=state.get("lastResponse") or {}
+        model=last.get("model","")
+        if re.fullmatch(r"gpt-[a-z0-9.-]{1,80}",model):
+            speeds={"default":"Standard","priority":"Fast","fast":"Fast","ultrafast":"Ultrafast",
+                    "scale":"Scale","flex":"Flex"}
+            used=speeds.get(last.get("serviceTier"))
+            wanted=speeds.get(last.get("requestedTier"))
+            effort=last.get("effort")
+            notice="Last API response · "+model
+            if effort in d.EFFORTS:
+                notice+=" · "+effort.capitalize()
+            notice+=" · "+(used or "Speed unknown")
+            if wanted and wanted!=used:
+                notice+=" ("+wanted+" requested)"
+            result["lastResponse"]={k:v for k,v in last.items() if
+                k=="model" or k in ("serviceTier","requestedTier") and v in d.TIERS or
+                k in ("effort","requestedEffort") and v in d.EFFORTS or
+                k=="requestRef" and isinstance(v,str) and re.fullmatch("[0-9a-f]{12}",v)}
+        return dict(result,speedNotice=notice)
+    except (AttributeError,OSError,TypeError,ValueError):
+        return {"speedNotice":notice}
+
+
 def activate(app,project,thread=None,main=False):
     if main:
         if not thread or not L.THREAD.fullmatch(thread):
@@ -146,7 +244,7 @@ def activate(app,project,thread=None,main=False):
                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         if other.wait(timeout=4):
-            raise L.PluginError("Windows could not open the chat.")
+            raise L.PluginError("Codex could not open the chat.")
     except subprocess.TimeoutExpired:
         if not main:
             raise L.PluginError("Check the API window before trying again.")
@@ -167,10 +265,9 @@ def open_devices(ref=None):
 
 
 def run():
-    import msvcrt
     req=json.loads(sys.stdin.buffer.readline(8193).decode("utf-8-sig"))
     if req.get("action")!="open":
-        raise L.PluginError("Choose Run with new chat in the plugin.")
+        raise L.PluginError("Choose Run in the plugin.")
     project=Path.cwd().resolve()
     thread=req.get("id")
     label=req.get("profile","API")
@@ -185,9 +282,8 @@ def run():
         raise L.PluginError("Save a project key first.")
     prepare()
     with (BASE/"instance.lock").open("a+b") as lock:
-        lock.seek(0)
         try:
-            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            host.lock_file(lock)
         except OSError:
             activate(app,project,thread)
             send_result(answer="API · existing profile · "+("chat reopened" if thread else "new chat requested"))
@@ -195,14 +291,16 @@ def run():
         rows=model_catalog()
         with d.Server((d.LOOPBACK,0),d.Handler) as server:
             configure(PROFILE,server,rows)
-            status={"state":"starting","models":len(rows),"provider":PROVIDER,
+            status={"state":"starting","models":len(rows),"pickerChoices":len(server.routes),"provider":PROVIDER,
                     "pid":0,"requests":0,"completed":0}
             report(status)
-            def observed(params,compact,success):
+            def observed(params,compact,success,receipt):
                 with server.lock:
                     status.update(last_model=params["model"],last_action="compact" if compact else "response",
                                   last_success=success, requests=status["requests"]+1,
                                   completed=status["completed"]+int(success))
+                    if success and not compact:
+                        status["lastResponse"]=receipt
                     report(status)
             server.report=observed
             threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -217,7 +315,7 @@ def run():
                 except subprocess.TimeoutExpired:
                     send_result(answer="API · profile started · "+("chat reopened" if thread else "new chat requested"),models=len(rows))
                 else:
-                    raise L.PluginError("The desktop process exited. Check the Windows app alias.")
+                    raise L.PluginError("The desktop process exited. Check the installed Codex app.")
                 code=process.wait()
                 status.update(state="closed",exit=code)
                 report(status)

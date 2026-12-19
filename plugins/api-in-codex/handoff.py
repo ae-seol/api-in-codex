@@ -11,6 +11,7 @@ import uuid
 import desktop as d
 import ledger as L
 import native
+import platform_support as host
 import projects
 
 Client=projects.ProjectClient
@@ -97,7 +98,12 @@ def copy_log(source,home,dest):
             raise L.PluginError("The conversation is changing. Wait for this turn to finish.")
         if target.exists():
             raise L.PluginError("Another handoff is in progress.")
-        temp.rename(target)
+        # Windows rename fails on an existing file. POSIX rename would replace
+        # it, so publish the staged copy with an exclusive link there.
+        if os.name=="nt":
+            temp.rename(target)
+        else:
+            os.link(temp,target)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -111,7 +117,6 @@ def last(app,tid):
 
 def transfer(project,label,tid,automatic=False):
     """No turn/start, no inference and no edits to the source. Always produce a separate fork."""
-    import msvcrt
     check_id(tid)
     if label not in ("Codex","API"):
         raise L.PluginError("Select a local chat.")
@@ -119,11 +124,10 @@ def transfer(project,label,tid,automatic=False):
     target="API" if label=="Codex" else "Codex"
     src,dst=(d.HOME,native.PROFILE) if target=="API" else (native.PROFILE,d.HOME)
     if not (dst/"config.toml").is_file():
-        raise L.PluginError("Choose Run with new chat to set up the API window first.")
+        raise L.PluginError("Choose Run to set up the API window first.")
     with (native.BASE/"transfer.lock").open("a+b") as lock:
-        lock.seek(0)
         try:
-            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            host.lock_file(lock)
         except OSError:
             raise L.PluginError("Another transfer is in progress.") from None
         selected=projects.check_chat(native.PROFILE,project,label,tid)

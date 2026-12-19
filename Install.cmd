@@ -8,11 +8,13 @@ if not exist "%HOST%" (
 set "ACTION=install"
 if "%~1"=="" goto run
 if /i "%~1"=="--no-open" set "ACTION=install-quiet"
+if /i "%~1"=="--shortcut" set "ACTION=install-shortcut"
+if /i "%~1"=="--receive" set "ACTION=install-receiver"
 if /i "%~1"=="--verify" set "ACTION=verify"
 if /i "%~1"=="--server-key" set "ACTION=server-key"
 if /i "%~1"=="--remove" set "ACTION=remove"
 if "%ACTION%"=="install" (
-  echo Usage: Install.cmd [--no-open ^| --verify ^| --server-key ^| --remove] 1>&2
+  echo Usage: Install.cmd [--no-open ^| --receive ^| --shortcut ^| --verify ^| --server-key ^| --remove] 1>&2
   exit /b 2
 )
 :run

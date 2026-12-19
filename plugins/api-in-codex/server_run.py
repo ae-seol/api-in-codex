@@ -42,7 +42,7 @@ def chat_link(tid):
     return url
 
 
-def new_chat():
+def new_chat(speed=None):
     """Create a blank native conversation on this host through the official RPC."""
     cwd=Path.cwd().resolve()
     with Starter(d.HOME) as app:
@@ -59,7 +59,7 @@ def new_chat():
     url=chat_link(tid)
     import remote
     return {"answer":"Open this chat and send the API mode draft. If the draft is missing, use @API in Codex remote on.",
-            "thread":tid,"link":url,"startLink":url+("&" if "?" in url else "?")+urlencode({"prompt":remote.ACTIVATE})}
+            "thread":tid,"link":url,"startLink":url+("&" if "?" in url else "?")+urlencode({"prompt":remote.activation(speed)})}
 
 
 def configured():
@@ -109,13 +109,7 @@ def exclusive(key):
         raise L.PluginError("Invalid session lock.")
     with path.open("a+b") as handle:
         try:
-            if host.WINDOWS:
-                import msvcrt
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
-            else:
-                import fcntl
-                fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            host.lock_file(handle)
         except OSError:
             raise L.PluginError("An API run is already active in this chat.") from None
         yield
@@ -154,7 +148,7 @@ def classify(raw):
     for label,markers in (
         ("network blocked",("os error 10013","forbidden by its access permissions","network access is disabled")),
         ("permission denied",("permission denied","access denied","access is denied","os error 5)","read-only file system")),
-        ("sandbox unavailable",("sandbox setup","sandbox initialization","blocked by policy","sandbox failed")),
+        ("sandbox unavailable",("sandbox setup","sandbox initialization","blocked by policy","sandbox failed","bubblewrap is unavailable")),
         ("session missing",("no saved session","no rollout found","thread not found","no session found")),
         ("provider mismatch",("modelprovidermismatch","your current provider")),
         ("profile unavailable",("failed to resolve codex_home","failed to initialize sqlite","unable to open database","database is locked","sqlite error")),
@@ -232,7 +226,7 @@ def collect(args,env,task,expected):
 
 def run(task,edit=False,*,follow=False,probe=False):
     if (not task.strip() or len(task.encode("utf8"))>65536 or "\0" in task or L.SECRET.search(task)
-            or any(x in task for x in ("AIC1Q_","AIC1C_","AIC1R_"))):
+            or any(x in task for x in ("AIC1Q_","AIC1C_","AIC1R_","AIC1P_","AIC1D_"))):
         raise L.PluginError("Enter a task without credentials (up to 64 KiB).")
     if not configured():
         raise L.PluginError("Set the project key on the connected computer first. Never paste it into chat.")
@@ -244,11 +238,13 @@ def run(task,edit=False,*,follow=False,probe=False):
             if not probe and not active and (follow or L.get(db,"key_imported")):
                 raise L.PluginError("Start API mode in this chat first. Use @API in Codex remote on.")
             session=None if probe else L.get(db,"remote:"+key)
+            fast=active and not probe and L.get(db,"speed:"+key)=="fast"
         with RunServer((d.LOOPBACK,0),d.Handler) as server:
             server.probe=probe
             server.native_models=frozenset((d.MODEL,))
+            server.routes={d.MODEL:(d.MODEL,"priority" if fast else "default")}
             events=[]
-            server.report=lambda params,compact,success:events.append((compact,success))
+            server.report=lambda params,compact,success,receipt:events.append((compact,success))
             args,env=worker(server,session,edit)
             if probe:
                 args[2:2]=["--ephemeral"]
@@ -355,19 +351,22 @@ def diagnose():
     return result
 
 
-def mode(enabled):
+def mode(enabled,speed=None):
     key=chat_key()
     if enabled and not configured():
-        raise L.PluginError("No server key. Use Share key in the controlling desktop.")
+        raise L.PluginError("No server key. Use Device setup on the controlling desktop.")
     with exclusive(key),L.db() as con:
         L.put(con,"relay:"+key,L.get(con,"revision_v4",0) if enabled else None)
-    return {"answer":"API mode on for this chat. Send text normally. Use API off to stop." if enabled
-            else "API mode off. Server context retained.","active":enabled}
+        if not enabled or speed:
+            L.put(con,"speed:"+key,"fast" if enabled and speed=="fast" else None)
+        selected="Fast" if L.get(con,"speed:"+key)=="fast" else "Standard"
+    return {"answer":"API mode on for this chat · "+selected+". Use API off to stop." if enabled
+            else "API mode off. Server context retained.","active":enabled,"speed":selected if enabled else None}
 
 
 def current_code(prefix,op):
     """Resolve only the requested encrypted/public field in the latest user message."""
-    kind="Q" if op=="remote-offer" else "C"
+    kind={"remote-offer":"Q","remote-import":"D"}.get(op,"C")
     if not re.fullmatch("AIC1"+kind+"_[A-Za-z0-9_-]{16}",prefix):
         raise L.PluginError("Use the transfer code or its 22-character prefix.")
     chat_key()
@@ -376,6 +375,11 @@ def current_code(prefix,op):
         turns=app.call("thread/turns/list",dict(threadId=tid,sortDirection="desc",limit=1,itemsView="full"))["data"]
     message=next((i for i in reversed(turns[0]["items"]) if i.get("type")=="userMessage"),None) if turns else None
     texts=[p.get("text","") for p in (message or {}).get("content",[]) if p.get("type")=="text"]
+    if op=="remote-import":
+        joined="\n".join(texts)
+        if (not re.search(r"(?<![\w-])remote-import\s+"+prefix,joined)
+                or joined.count("AIC1D_")!=2 or joined.count("current:"+prefix)!=1):
+            raise L.PluginError("Use the original registration draft in this setup chat.")
     matches=re.findall(r"(?<![A-Za-z0-9_-])"+prefix+r"[A-Za-z0-9_-]{32,1024}(?![A-Za-z0-9_-])","\n".join(texts))
     if len(matches)!=1:
         raise L.PluginError("Code unavailable. Pass the original transfer field on stdin.")
@@ -390,6 +394,11 @@ def exchange(op):
     value=raw.decode("utf-8-sig").strip()
     if value.startswith("current:"):
         value=current_code(value[8:],op)
+    elif op=="remote-import":
+        raise L.PluginError("Use the short marker from this setup chat.")
+    if op=="remote-import":
+        import enrollment
+        return enrollment.receive(value)
     if op=="remote-offer":
         return device_keys.offer(value)
     receipt=device_keys.accept(value)
@@ -407,17 +416,20 @@ def exchange(op):
 def command(op):
     if os.getenv(WORKER) or d.HOME==(ROOT/"codex").resolve():
         raise L.PluginError("Nested API runs are disabled.")
-    if op in ("remote-offer","remote-accept","remote-accept-test"):
+    if op=="remote-prepare":
+        import enrollment
+        return enrollment.prepare()
+    if op in ("remote-offer","remote-accept","remote-accept-test","remote-import"):
         return exchange(op)
-    if op in ("remote-on","remote-off"):
-        return mode(op=="remote-on")
+    if op in ("remote-on","remote-off","remote-on-standard","remote-on-fast"):
+        return mode(op!="remote-off",op.removeprefix("remote-on-") if op.startswith("remote-on-") else None)
     if op=="remote-check":
         return verify_api()
     if op=="remote-diagnose":
         return diagnose()
     if op=="remote-settings":
         url=chat_link(os.getenv("CODEX_THREAD_ID"))
-        result={"answer":"Open API in Codex from Windows Start on the controlling PC. Paste the paired chat link and press Enter."}
+        result={"answer":"On the controlling desktop, use @API in Codex in a local chat. Choose Change and paste the paired chat link."}
         if "?hostId=" in url:
             result["link"]=url
         else:
@@ -434,12 +446,13 @@ def command(op):
         with L.db() as con:
             key=chat_key() if chat else None
             active=chat and L.get(con,"relay:"+key)==L.get(con,"revision_v4",0)
+            speed="Fast" if active and L.get(con,"speed:"+key)=="fast" else "Standard"
             last=L.get(con,"last:"+key) if chat else None
         return {"answer":"Server API · "+("key configured" if configured() else "key required"),
-                "chat":chat,"active":active,"lastRun":json.loads(last) if last else None,
+                "chat":chat,"active":active,"speed":speed,"lastRun":json.loads(last) if last else None,
                 "model":d.MODEL,"version":version,"cli":cli}
-    if op=="remote-new":
-        return new_chat()
+    if op in ("remote-new","remote-new-standard","remote-new-fast"):
+        return new_chat(op.removeprefix("remote-new-") if op.startswith("remote-new-") else None)
     if op=="remote-reset":
         key=chat_key()
         with exclusive(key), L.db() as db:

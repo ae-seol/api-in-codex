@@ -29,7 +29,7 @@ class Blob(ct.Structure):
 def protect(value: bytes, decrypt=False) -> bytes:
     if os.name != "nt":
         import keybox
-        return keybox.linux_protect(value,decrypt)
+        return keybox.local_protect(value,decrypt)
     raw = ct.create_string_buffer(value)
     source = Blob(len(value), ct.addressof(raw))
     out = Blob()
@@ -117,7 +117,8 @@ def preferences(data):
             put(con,"key",protect(key.encode("ascii")))
         else:
             raise PluginError("Unknown settings action.")
-        con.execute("DELETE FROM kv WHERE name LIKE 'transfer:%' OR name LIKE 'relay:%' OR name LIKE 'remote:%' OR name LIKE 'last:%'")
+        con.execute("DELETE FROM kv WHERE name LIKE 'transfer:%' OR name LIKE 'relay:%' OR name LIKE 'remote:%' "
+                    "OR name LIKE 'last:%' OR name LIKE 'speed:%'")
         put(con,"key_imported",None)
         # Invalidate legacy replay and routing data when the credential changes.
         con.execute("DELETE FROM kv WHERE name LIKE 'route:v1:%' OR name LIKE 'window:%' "

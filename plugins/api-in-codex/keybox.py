@@ -24,6 +24,8 @@ BINARIES = {
     "win-arm64": "1616d5625f8721c9914ee7276f3ce63bc873eab530dfcf04e8c4184e2e77052c",
     "linux-x64": "963416833246938fd6983e4aa96248dbccb2f95b30095c4a94678d6fb903404b",
     "linux-arm64": "54f416a70e0d982a63e7f2402ff6f2a8666bf0a430404a4205ed8eee1868b9db",
+    "osx-x64": "337dd2134ad26cf76bf585c0d2e22520ec409d518308f8d89b77eaad3b51f46b",
+    "osx-arm64": "337dd2134ad26cf76bf585c0d2e22520ec409d518308f8d89b77eaad3b51f46b",
 }
 
 
@@ -56,11 +58,11 @@ def download():
 
 def runtime():
     arch={"amd64":"x64","x86_64":"x64","aarch64":"arm64","arm64":"arm64"}.get(platform.machine().lower())
-    target=("win-" if host.WINDOWS else "linux-")+(arch or "")
+    target=("win-" if host.WINDOWS else "osx-" if host.MAC else "linux-")+(arch or "")
     if target not in BINARIES or ct.sizeof(ct.c_void_p)!=8:
-        raise L.PluginError("Key transfer requires 64-bit Windows or Linux on x64 or ARM64.")
+        raise L.PluginError("Key transfer requires 64-bit Windows, Linux or macOS on x64 or ARM64.")
     root=private_dir(private_dir(L.HOME)/"sodium-1.0.22")
-    name="libsodium.dll" if host.WINDOWS else "libsodium.so"
+    name="libsodium.dll" if host.WINDOWS else "libsodium.dylib" if host.MAC else "libsodium.so"
     path=root/name
     expected=BINARIES[target]
     if not path.exists():
@@ -95,6 +97,8 @@ def sodium():
         raise L.PluginError("Could not initialize encryption.")
     ptr=ct.c_void_p
     lib.crypto_box_keypair.argtypes=[ptr,ptr]
+    lib.crypto_box_seal.argtypes=[ptr,ptr,ct.c_ulonglong,ptr]
+    lib.crypto_box_seal_open.argtypes=[ptr,ptr,ct.c_ulonglong,ptr,ptr]
     for prefix in ("crypto_box","crypto_secretbox"):
         args=[ptr,ptr,ct.c_ulonglong,ptr,ptr]+([ptr] if prefix=="crypto_box" else [])
         for suffix in ("_easy","_open_easy"):
@@ -131,7 +135,26 @@ def box(data,key,peer=None,*,opening=False):
         ct.memset(result,0,len(result))
 
 
-def linux_protect(data,decrypt):
+def sealed(data,public,private=None):
+    """libsodium sealed boxes for a single recipient, with a fresh ephemeral sender."""
+    if (not isinstance(data,bytes) or not 0<len(data)<=2048 or not isinstance(public,bytes)
+            or len(public)!=32 or private is not None and
+            (not isinstance(private,bytes) or len(private)!=32 or len(data)<=48)):
+        raise L.PluginError("Invalid device package.")
+    out=ct.create_string_buffer(len(data)+(48 if private is None else -48))
+    try:
+        if private is None:
+            status=sodium().crypto_box_seal(out,data,len(data),public)
+        else:
+            status=sodium().crypto_box_seal_open(out,data,len(data),public,private)
+        if status:
+            raise L.PluginError("Cannot verify the device package.")
+        return out.raw
+    finally:
+        ct.memset(out,0,len(out))
+
+
+def local_protect(data,decrypt):
     # A headless owner-only store. It protects a copied SQLite file, not the
     # same user or root. No X11, session bus or system-wide service required.
     private_dir(L.HOME)

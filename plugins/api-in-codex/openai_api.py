@@ -9,6 +9,8 @@ from ledger import PluginError
 
 HOST = "api.openai.com"
 MAX_RESPONSE = 96 * 1024 * 1024
+TIERS = ("default", "priority", "fast", "ultrafast", "flex", "scale")
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 ERROR_CODES = {
     "api_key_spend_limit_exceeded": "This API key reached its monthly spending limit. Check the key in API Keys.",
     "project_spend_limit_exceeded": "This project reached its monthly spending limit.",
@@ -45,6 +47,54 @@ def explain(status, error):
     return f"OpenAI {label} · {cause}" + (f" ({code})" if code else "")
 
 
+class ResponseInfo:
+    """Read whitelisted metadata from a terminal Responses event, never the answer."""
+    LIMIT=2*1024*1024
+
+    def __init__(self):
+        self.line=bytearray()
+        self.data=bytearray()
+        self.skip=False
+        self.fields={}
+
+    def _event(self):
+        if not self.skip and b"response.completed" in self.data:
+            try:
+                event=json.loads(self.data)
+                if event.get("type")=="response.completed":
+                    response=event["response"]
+                    tier=response.get("service_tier")
+                    effort=(response.get("reasoning") or {}).get("effort")
+                    if tier in TIERS:
+                        self.fields["serviceTier"]=tier
+                    if effort in EFFORTS:
+                        self.fields["effort"]=effort
+            except (ValueError,AttributeError,KeyError,RecursionError,TypeError):
+                pass
+        self.data.clear()
+        self.skip=False
+
+    def feed(self,part):
+        # HTTP chunks can split a UTF-8 sequence, a CRLF or an SSE field.
+        chunks=part.split(b"\n")
+        for i,chunk in enumerate(chunks):
+            if len(self.line)+len(self.data)+len(chunk)>self.LIMIT:
+                self.skip=True
+                self.data.clear()
+            if not self.skip:
+                self.line.extend(chunk)
+            elif chunk and self.line!=b"x":
+                self.line[:]=b"\r" if not self.line and chunk==b"\r" else b"x"
+            if i==len(chunks)-1:
+                break
+            if self.line in (b"",b"\r"):
+                self._event()
+            elif not self.skip and self.line.startswith(b"data:"):
+                self.data.extend(self.line[5:])
+                self.data.extend(b"\n")
+            self.line.clear()
+
+
 class Client:
     def __init__(self, key):
         self._key = key
@@ -58,7 +108,7 @@ class Client:
             conn.request("POST",path,body=body,headers={
                 "Authorization":"Bearer "+self._key, "Content-Type":"application/json",
                 "Accept":"application/json" if compact else "text/event-stream",
-                "User-Agent":"APIinCodex/0.13.3"})
+                "User-Agent":"APIinCodex/0.14.1"})
             res=conn.getresponse()
             if res.status!=200:
                 try:
@@ -68,6 +118,7 @@ class Client:
                 raise PluginError(explain(res.status,error))
             begin("application/json" if compact else "text/event-stream")
             total=0
+            info=ResponseInfo() if not compact else None
             while True:
                 part=res.read1(65536)
                 if not part:
@@ -76,8 +127,13 @@ class Client:
                 if total>MAX_RESPONSE:
                     raise PluginError("Response limit reached.")
                 write(part)
+                if info:
+                    info.feed(part)
             request_id=res.getheader("x-request-id") or ""
             self.receipt={"http":200,"requestRef":hashlib.sha256(request_id.encode()).hexdigest()[:12]
                           if request_id else None}
+            if info:
+                info.feed(b"\n\n")
+                self.receipt.update(info.fields)
         finally:
             conn.close()

@@ -291,7 +291,7 @@ class Remote(unittest.TestCase):
     def test_headless_setup_rejects_pipe(self):
         with patch.object(install.host,"WINDOWS",True),patch.object(sys,"stdin",io.StringIO("untrusted")),\
                 patch.object(L,"preferences",side_effect=AssertionError("accepted piped key")):
-            with self.assertRaisesRegex(RuntimeError,"interactive Windows terminal"):
+            with self.assertRaisesRegex(RuntimeError,"interactive terminal"):
                 install.set_server_key()
 
     @unittest.skipUnless(os.name=="nt","Windows DPAPI only")
