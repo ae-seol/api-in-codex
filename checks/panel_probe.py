@@ -1,4 +1,4 @@
-"""Temporary, diagnostic-only desktop add-on. No project access, commands or account data."""
+"""Temporary read-only diagnostics. Only named events in an isolated temporary folder."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -79,6 +79,18 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+EVENTS=("catalog","opened","html","echo")
+
+
+def seen(name):
+    # One bit per stage. Never persist user input, tool output, folder names or chat text.
+    try:
+        with Path(__file__).with_name("observed-"+name).open("xb"):
+            pass
+    except OSError:
+        pass
+
+
 def result(method,params,config):
     if method in ("initialize","server/discover"):
         version=params.get("protocolVersion")
@@ -90,14 +102,16 @@ def result(method,params,config):
     if time.time()>config["expires"]:
         raise ValueError
     if method=="tools/list":
+        seen("catalog")
         annotations=dict(readOnlyHint=True,destructiveHint=False,openWorldHint=False)
         return {"tools":[
             dict(name="panel_check",title=TITLE,description="Open a temporary read-only compatibility check.",
                  annotations=annotations,inputSchema=dict(type="object",properties={},additionalProperties=False),
                  _meta={"ui":{"resourceUri":URI,"visibility":["app"]},
+                        "openai/outputTemplate":URI,"openai/widgetAccessible":True,
                         "openai/ui":{"entrypoints":[{"type":"thread"}]}}),
             dict(name="panel_echo",title="Check panel",description="Return an opaque challenge and two scope checks.",
-                 annotations=annotations,_meta={"ui":{"visibility":["app"]}},
+                 annotations=annotations,_meta={"ui":{"visibility":["app"]},"openai/widgetAccessible":True},
                  inputSchema=dict(type="object",properties={"nonce":dict(type="string",pattern="^[0-9a-f]{32}$")},
                                   required=["nonce"],additionalProperties=False))]}
     if method=="resources/list":
@@ -105,6 +119,7 @@ def result(method,params,config):
     if method=="resources/templates/list":
         return dict(resourceTemplates=[])
     if method=="resources/read" and params.get("uri")==URI:
+        seen("html")
         url="http://127.0.0.1:"+str(config["port"])
         return dict(contents=[dict(uri=URI,mimeType=MIME,
             text=PAGE.replace("LOOPBACK",url).replace("TEST_TAG",config["tag"]),
@@ -113,10 +128,13 @@ def result(method,params,config):
         raise ValueError
     args=params.get("arguments",{})
     if params.get("name")=="panel_check" and args=={}:
-        return {"content":[dict(type="text",text="Temporary read-only panel.")]}
+        seen("opened")
+        return {"content":[dict(type="text",text="Temporary read-only panel.")],
+                "_meta":{"ui":{"resourceUri":URI},"openai/outputTemplate":URI}}
     if params.get("name")!="panel_echo" or set(args)!={"nonce"} or not re.fullmatch("[0-9a-f]{32}",args["nonce"]):
         raise ValueError
     current=os.environ.get("CODEX_THREAD_ID","")
+    seen("echo")
     data=dict(nonce=args["nonce"],tag=config["tag"],
               folder="matched" if config["folder"]==digest(os.path.normcase(str(Path.cwd().resolve()))) else "other",
               thread=("unknown" if not current else "matched" if config["thread"]==digest(current) else "other"))
@@ -157,7 +175,7 @@ def installed(port,tag):
     name="panel-check-"+secrets.token_hex(5)
     plugin="aic-check@"+name
     config=dict(port=port,tag=tag,folder=digest(os.path.normcase(str(Path.cwd().resolve()))),
-                thread=digest(os.environ.get("CODEX_THREAD_ID","")),expires=int(time.time())+420)
+                thread=digest(os.environ.get("CODEX_THREAD_ID","")),expires=int(time.time())+720)
     with tempfile.TemporaryDirectory(dir=parent,prefix=name+"-") as tmp:
         root=Path(tmp).resolve()
         package=root/"plugins/aic-check"
@@ -185,7 +203,7 @@ def installed(port,tag):
         try:
             run("add",plugin)
             try:
-                yield
+                yield package
             finally:
                 run("remove",plugin)
         finally:
@@ -194,8 +212,17 @@ def installed(port,tag):
 
 if __name__=="__main__":
     if len(sys.argv)!=4 or sys.argv[1]!="trial":
-        raise SystemExit("Use trial PORT TEST_NUMBER for a five-minute compatibility test.")
-    with installed(int(sys.argv[2]),sys.argv[3]):
-        print("Panel registered · open API · Panel check in this thread for five minutes",flush=True)
-        time.sleep(300)
-    print("Panel removed.")
+        raise SystemExit("Use trial PORT TEST_NUMBER for a temporary compatibility test.")
+    with installed(int(sys.argv[2]),sys.argv[3]) as folder:
+        print("PANEL_READY",sys.argv[3],flush=True)
+        deadline=time.monotonic()+540
+        stages=()
+        while time.monotonic()<deadline:
+            latest=tuple(name for name in EVENTS if (folder/("observed-"+name)).is_file())
+            if latest!=stages:
+                stages=latest
+                print("PANEL_PROGRESS",sys.argv[3]," ".join(stages),flush=True)
+                if "echo" in stages:
+                    deadline=min(deadline,time.monotonic()+100)
+            time.sleep(2)
+    print("PANEL_REMOVED",sys.argv[3]," ".join(stages) or "no-events")

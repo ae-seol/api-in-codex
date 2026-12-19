@@ -16,6 +16,7 @@ import projects
 
 
 class Session(projects.ProjectClient):
+    plugins=True
     methods=projects.ProjectClient.methods+("thread/start","mcpServerStatus/list","mcpServer/resource/read","mcpServer/tool/call")
 
 
@@ -34,7 +35,7 @@ def run(folder):
     d.codex_executable=lambda: cli
     tag="fe09b155067a"
     assert Path.home().resolve()==home and profile.samefile(Path(os.getenv('CODEX_HOME')))
-    with probe.installed(42116,tag):
+    with probe.installed(42116,tag) as package:
         with Session(profile) as app:
             tid=app.call("thread/start",dict(cwd=str(folder),ephemeral=True,sandbox="read-only"))["thread"]["id"]
             rows=app.call("mcpServerStatus/list",dict(threadId=tid,limit=100))["data"]
@@ -51,10 +52,12 @@ def run(folder):
             assert doc["mimeType"]==probe.MIME and tag in doc["text"]
             assert doc["_meta"]["ui"]["csp"]["connectDomains"]==["http://127.0.0.1:42116"]
             print("Panel resource OK",flush=True)
+            app.call("mcpServer/tool/call",dict(threadId=tid,server=name,tool="panel_check",arguments={}))
             args=dict(threadId=tid,server=name,tool="panel_echo",arguments=dict(nonce="a"*32))
             echo=app.call("mcpServer/tool/call",args)
             assert echo["structuredContent"]["nonce"]=="a"*32
             assert echo["structuredContent"]["tag"]==tag
+            assert all((package/("observed-"+name)).is_file() for name in probe.EVENTS)
             print("Panel echo OK · no turn started")
     assert not list((home/".api-in-codex").iterdir())
     assert not any(p.name=="check.py" for p in profile.rglob("check.py"))
