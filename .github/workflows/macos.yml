@@ -36,3 +36,5 @@ jobs:
           "$PY" -I -B -X utf8 "$ROOT/api_in_codex.py" connect | grep -F 'Keychain Access'
           "$PY" -I -B -X utf8 install.py remove
           test ! -e "$ROOT/api_in_codex.py"
+          echo "macOS $(sw_vers -productVersion) ($(uname -m)) · $("$PY" --version) · $(codex --version)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Passed registration, verification, status, setup hint and removal. No API call." >> "$GITHUB_STEP_SUMMARY"
