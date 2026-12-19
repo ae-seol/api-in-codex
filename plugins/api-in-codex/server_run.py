@@ -8,6 +8,10 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+import tempfile
+import time
+import secrets
+import re
 from urllib.parse import urlencode
 
 import desktop as d
@@ -44,19 +48,27 @@ def new_chat():
     url="codex://threads/"+tid
     if isinstance(env_id,str) and projects.REMOTE_HOST.fullmatch("remote-control:"+env_id):
         url+="?"+urlencode({"hostId":"remote-control:"+env_id})
-    return {"answer":"New remote chat ready. Use @API in Codex remote run with a task.",
-            "thread":tid,"link":url}
+    import remote
+    return {"answer":"Open this chat and send the API mode draft. If the draft is missing, use @API in Codex remote on.",
+            "thread":tid,"link":url,"startLink":url+("&" if "?" in url else "?")+urlencode({"prompt":remote.ACTIVATE})}
 
 
 def configured():
     if os.getenv(SERVER_KEY):
         return bool(L.KEY_PATTERN.fullmatch(os.environ[SERVER_KEY]))
-    return host.WINDOWS and L.state()["ready"]
+    return L.state()["ready"]
 
 
 class RunServer(d.Server):
     """Reuse the desktop transport only while a worker is running."""
+    probe=False
+    attempted=0
+
     def client(self,rid):
+        with self.lock:
+            if self.probe and self.attempted:
+                raise L.PluginError("Only one verification request is permitted.")
+            self.attempted+=1
         if os.getenv(SERVER_KEY):
             return d.Client(os.environ[SERVER_KEY])
         return super().client(rid)
@@ -154,39 +166,129 @@ def collect(args,env,task,expected):
     return tid,answer
 
 
-def run(task,edit=False):
-    if not task.strip() or len(task.encode("utf8"))>65536 or "\0" in task or L.SECRET.search(task):
+def run(task,edit=False,*,follow=False,probe=False):
+    if (not task.strip() or len(task.encode("utf8"))>65536 or "\0" in task or L.SECRET.search(task)
+            or any(x in task for x in ("AIC1Q_","AIC1C_","AIC1R_"))):
         raise L.PluginError("Enter a task without credentials (up to 64 KiB).")
     if not configured():
         raise L.PluginError("Set the project key on the connected computer first. Never paste it into chat.")
-    key=chat_key()
+    key=chat_key() if not probe else "verification"
     with exclusive(key):
         with L.db() as db:
-            session=L.get(db,"remote:"+key)
+            current=L.get(db,"revision_v4",0)
+            active=L.get(db,"relay:"+key)==current
+            if not probe and not active and (follow or L.get(db,"key_imported")):
+                raise L.PluginError("Start API mode in this chat first. Use @API in Codex remote on.")
+            session=None if probe else L.get(db,"remote:"+key)
         with RunServer((d.LOOPBACK,0),d.Handler) as server:
+            server.probe=probe
             server.native_models=frozenset((d.MODEL,))
             events=[]
             server.report=lambda params,compact,success:events.append((compact,success))
             args,env=worker(server,session,edit)
+            if probe:
+                args[2:2]=["--ephemeral"]
             thread=threading.Thread(target=server.serve_forever,kwargs={"poll_interval":0.05},daemon=True)
             thread.start()
             try:
-                tid,answer=collect(args,env,task,session)
+                try:
+                    tid,answer=collect(args,env,task,session)
+                except L.PluginError:
+                    if server.last_error:
+                        raise L.PluginError(server.last_error) from None
+                    raise
             finally:
                 server.stopping.set()
                 server.shutdown()
                 thread.join()
             if (False,True) not in events:
                 raise L.PluginError("No completed project API request detected.")
+        result={"provider":"Server API","model":d.MODEL,"resumed":bool(session),
+                "requests":len(events),"edit":edit,"at":int(time.time())}
+        if server.last_receipt:
+            result.update(server.last_receipt)
         with L.db() as db:
-            L.put(db,"remote:"+key,tid)
-        return {"answer":answer,"provider":"Server API","model":d.MODEL,
-                "resumed":bool(session),"requests":len(events),"edit":edit}
+            if L.get(db,"revision_v4",0)!=current:
+                raise L.PluginError("The server key changed during the task.")
+            if not probe:
+                L.put(db,"remote:"+key,tid)
+            L.put(db,"last:"+key,L.encode(result))
+        return dict(result,answer=answer)
+
+
+def verify_api():
+    """One paid, isolated Codex request. No user prompt, tools or workspace files."""
+    expected="API_OK_"+secrets.token_hex(5)
+    before=Path.cwd()
+    with tempfile.TemporaryDirectory(prefix="aic-check-",ignore_cleanup_errors=True) as folder:
+        try:
+            os.chdir(folder)
+            result=run("Do not use tools. Reply exactly "+expected+".",probe=True)
+        finally:
+            os.chdir(before)
+    if (result["requests"]!=1 or result.get("http")!=200 or result["answer"].strip()!=expected):
+        raise L.PluginError("The server check did not return the expected reply. Do not retry automatically.")
+    return dict(result,answer="API verified",verified=True)
+
+
+def mode(enabled):
+    key=chat_key()
+    if enabled and not configured():
+        raise L.PluginError("No server key. Use Share key in the controlling desktop.")
+    with exclusive(key),L.db() as con:
+        L.put(con,"relay:"+key,L.get(con,"revision_v4",0) if enabled else None)
+    return {"answer":"API mode on for this chat. Send text normally. Use API off to stop." if enabled
+            else "API mode off. Server context retained.","active":enabled}
+
+
+def current_code(prefix,op):
+    """Resolve only the requested encrypted/public field in the latest user message."""
+    kind="Q" if op=="remote-offer" else "C"
+    if not re.fullmatch("AIC1"+kind+"_[A-Za-z0-9_-]{16}",prefix):
+        raise L.PluginError("Use the transfer code or its 22-character prefix.")
+    chat_key()
+    tid=os.environ["CODEX_THREAD_ID"]
+    with projects.ProjectClient(d.HOME) as app:
+        turns=app.call("thread/turns/list",dict(threadId=tid,sortDirection="desc",limit=1,itemsView="full"))["data"]
+    message=next((i for i in reversed(turns[0]["items"]) if i.get("type")=="userMessage"),None) if turns else None
+    texts=[p.get("text","") for p in (message or {}).get("content",[]) if p.get("type")=="text"]
+    matches=re.findall(r"(?<![A-Za-z0-9_-])"+prefix+r"[A-Za-z0-9_-]{32,1024}(?![A-Za-z0-9_-])","\n".join(texts))
+    if len(matches)!=1:
+        raise L.PluginError("Code unavailable. Pass the original transfer field on stdin.")
+    return matches[0]
+
+
+def exchange(op):
+    import device_keys
+    raw=sys.stdin.buffer.read(2050)
+    if len(raw)>2048:
+        raise L.PluginError("The transfer code is too long.")
+    value=raw.decode("utf-8-sig").strip()
+    if value.startswith("current:"):
+        value=current_code(value[8:],op)
+    if op=="remote-offer":
+        return device_keys.offer(value)
+    receipt=device_keys.accept(value)
+    receipt["installed"]=True
+    if op=="remote-accept-test":
+        try:
+            receipt["test"]=verify_api()
+        except L.PluginError as exc:
+            receipt["test"]={"verified":False,"error":str(exc)}
+        except Exception:
+            receipt["test"]={"verified":False,"error":"Check the host CLI. No automatic retry."}
+    return receipt
 
 
 def command(op):
     if os.getenv(WORKER) or d.HOME==(ROOT/"codex").resolve():
         raise L.PluginError("Nested API runs are disabled.")
+    if op in ("remote-offer","remote-accept","remote-accept-test"):
+        return exchange(op)
+    if op in ("remote-on","remote-off"):
+        return mode(op=="remote-on")
+    if op=="remote-check":
+        return verify_api()
     if op=="remote-status":
         version=json.loads((d.ROOT/".codex-plugin/plugin.json").read_bytes())["version"]
         try:
@@ -194,8 +296,13 @@ def command(op):
             cli=True
         except L.PluginError:
             cli=False
+        chat=bool(L.THREAD.fullmatch(os.getenv("CODEX_THREAD_ID","")))
+        with L.db() as con:
+            key=chat_key() if chat else None
+            active=chat and L.get(con,"relay:"+key)==L.get(con,"revision_v4",0)
+            last=L.get(con,"last:"+key) if chat else None
         return {"answer":"Server API · "+("key configured" if configured() else "key required"),
-                "chat":bool(L.THREAD.fullmatch(os.getenv("CODEX_THREAD_ID",""))),
+                "chat":chat,"active":active,"lastRun":json.loads(last) if last else None,
                 "model":d.MODEL,"version":version,"cli":cli}
     if op=="remote-new":
         return new_chat()
@@ -203,10 +310,11 @@ def command(op):
         key=chat_key()
         with exclusive(key), L.db() as db:
             L.put(db,"remote:"+key,None)
+            L.put(db,"last:"+key,None)
         return {"answer":"The next Run will start a fresh API session in this chat."}
-    if op in ("remote-run","remote-edit"):
+    if op in ("remote-run","remote-edit","remote-next","remote-next-edit"):
         raw=sys.stdin.buffer.read(65537)
         if len(raw)>65536:
             raise L.PluginError("Task exceeds 64 KiB.")
-        return run(raw.decode("utf-8-sig").strip(),edit=op=="remote-edit")
+        return run(raw.decode("utf-8-sig").strip(),edit=op.endswith("-edit"),follow=op.startswith("remote-next"))
     raise L.PluginError("Unsupported server command.")

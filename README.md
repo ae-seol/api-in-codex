@@ -4,7 +4,7 @@ Open a local API desktop or a paired computer's chat in an official Windows desk
 
 [한국어 사용법](README.ko.md)
 
-**0.12.1** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
+**0.13.0** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
 
 ## Run
 
@@ -32,8 +32,9 @@ Search saved projects from both profiles. **Browse** opens the Windows folder pi
 ## Open a remote chat
 
 1. In Settings, choose **Change → Remote project → View chats**. Pick a conversation and press **Open chat**. The separate Remote window is reused. Clear the checkbox to use the main desktop instead.
-2. For API tasks, select **Set up server**. Review the draft on the connected computer and press **Send**. The same request is available under **Copy install**. Configure a key privately on that computer.
-3. Use **Run via API**, add the task to the draft and press **Send**. **New chat** prepares a request to create a blank conversation on that host. Click the returned link or paste the returned ID into **View chats**.
+2. Select **Set up server**. Send the draft in the paired chat. Use a key configured on that host or **Share key** below.
+3. Choose **Run in this chat**. Read and send the activation draft once, then type text normally. **New chat** prepares a request for a blank conversation. Click the returned start link and send the activation draft there. Use the returned plain link or ID if the new chat is still missing from the list.
+4. Type **API off** to stop forwarding. Refreshing a window, closing it, or switching computers does not turn off the chat.
 
 ![Remote project](docs/remote.png)
 
@@ -42,6 +43,19 @@ Search saved projects from both profiles. **Browse** opens the Windows folder pi
 The controller reads the desktop's project metadata and local chat index in read-only mode. It only offers Remote Control devices. The short device label distinguishes computers with similar paths. Opening a chat requires no plugin on the host. If a chat hasn't been indexed, paste its Codex link under the matching remote project. An unindexed ID can only be opened. Check the folder in the official app. If there are no chats yet, start one on that host in Codex first.
 
 The Remote window uses the [existing paired connection](https://learn.chatgpt.com/docs/remote-connections), the signed-in Codex home and a separate UI data directory. It uses the device and thread IDs from **Copy chat link**. The desktop's internal index format, window flags and device-specific link parameters can change between versions. No SSH, account export, public listener or continuously running plugin service is required.
+
+### Share a project key with another computer you control
+
+![Device approval](docs/share-key.png)
+
+1. Install this version on both computers. On the sending desktop open **View chats**, select a conversation with the receiving device and choose **Share key → Request code**. Send the public request in that exact chat.
+2. Paste the public `AIC1R_` reply in Settings. Select the optional paid check only if desired. Choose **Review and approve** and compare all four fingerprint groups with the receiver. Verify directly on the receiving device or via an independent trusted channel if there is any doubt. Reject mismatches.
+3. Press **Send** on the encrypted import draft in the same conversation. Codes expire after 45 minutes and an accepted transfer cannot be replayed. A new request supersedes the previous one for that device and thread. Existing keys are never overwritten by this flow.
+4. Each computer keeps an independent copy. On a headless computer the owner can initiate another copy from a private terminal with `python3 -I -B api_in_codex.py share` from the installed plugin folder. Each copy requires approval. No extra Codex pairing is created.
+
+The first copy downloads [libsodium 1.0.22](https://www.nuget.org/packages/libsodium/1.0.22) from NuGet and checks the package and native library hashes. Supported platforms are Windows and Linux x64 or ARM64. The sender and receiver use short-lived [authenticated encryption keys](https://doc.libsodium.org/public-key_cryptography/authenticated_encryption). The paired chat carries a public challenge, a public reply and an encrypted package. Encrypted text can remain in the chat and desktop link history. Never paste the original API key into chat. Device names and routing IDs alone are insufficient proof of identity.
+
+Windows uses DPAPI. On Linux a private directory holds the encrypted settings, with a separate mode 0600 wrapping key under `~/.config/api-in-codex`. The same OS user and administrators can still use the stored credentials. Removing a device from Remote does not revoke its copy. Rotate or revoke the key at OpenAI if a device is lost. Only use this with computers you own and trust.
 
 ### Server setup
 
@@ -58,17 +72,22 @@ On a Linux host with Python 3.10+, run `python3 -I -B install.py install-quiet` 
 
 On Windows, save the host's key in its **API in Codex** settings. You can also run `.\Install.cmd --server-key` yourself in a private, interactive Windows terminal on that computer. The hidden prompt saves the same user-scoped Windows DPAPI key as Settings. It refuses piped input. A new key replaces the desktop key for that Windows user.
 
-For a headless host, a secret manager can supply `API_IN_CODEX_SERVER_KEY` to the server command. That variable takes precedence over the saved Windows key. Keep it out of chat, shell history, projects and general-purpose job environments. If the shell filters secrets, `remote status` reports a missing key. Never send a key to the controller.
+For a headless host, a secret manager can supply `API_IN_CODEX_SERVER_KEY` to the server command. That variable takes precedence over the saved Windows key. Keep it out of chat, shell history, projects and general-purpose job environments. If the shell filters secrets, `remote status` reports a missing key. Never send a raw key to the controller.
 
 | In the connected chat | Result |
 | --- | --- |
 | `@API in Codex remote status` | Check key presence without a project API call. |
+| `@API in Codex remote on` | Activate text relay for this chat and working directory. |
+| `API off` | Stop forwarding future requests. |
+| `@API in Codex remote check` | Run one paid test with a random confirmation in an empty folder. |
 | `@API in Codex remote new` | Return a blank native chat link and ID for the current host folder. |
 | `@API in Codex remote run Review the tests` | Start or resume a read-only server API task. |
 | `@API in Codex remote edit Fix the failing test` | Request edits within the server workspace. |
 | `@API in Codex remote reset` | Start fresh on the next request. Stored history remains on the server. |
 
-The visible chat keeps its original provider. It receives the request, invokes the plugin and displays the result. Only explicit Run and Edit tasks go to the host's project API through a separate [Codex CLI session](https://learn.chatgpt.com/docs/non-interactive-mode). Each session is scoped to a chat and working directory. It sees earlier API turns, its own instructions and tool results. Ordinary chat history and attachments are not automatically forwarded. Regular messages, the outer chat's compact operation and its tool handling continue to use that chat's provider.
+The visible chat keeps its original provider. The activation draft directs Codex to relay subsequent plain text tasks to an isolated [Codex CLI session](https://learn.chatgpt.com/docs/non-interactive-mode) and show its answer. The host checks the active conversation ID and working directory. An imported key requires activation for remote work. The server resumes previous API turns only. Older general messages, images and other attachments are not sent automatically.
+
+Activation applies to the chat across its windows. It does not change the native provider. The outer model handles the relay and may skip it after a context change. Check the request count and short request reference, or use `remote status` to inspect the last successful call. Re-enable from **Run in this chat** if needed. The outer chat's own tools and compact action keep using its provider.
 
 The server starts a short-lived authenticated loopback listener for each Run or Edit. Only the server-side adapter uses the project key. It sends requests to the OpenAI API and gives the worker a temporary local token. The CLI worker uses built-in tools with plugin loading disabled to avoid downloading another marketplace. The connected app keeps its plugins. A task can make multiple paid requests. Installation, navigation and creating a blank thread do not invoke the project API. The outer chat may consume its normal usage. If the app does not prefill a draft, type the command above.
 
@@ -91,4 +110,4 @@ Select the same computer, account, workspace and folder used for the original ch
 - A per-process authenticated loopback provider forwards only Responses and compaction requests for visible API-compatible catalog models to the OpenAI API. The project key is protected locally with Windows DPAPI. The child app receives a temporary local token. No ChatGPT cookies or login credentials are copied.
 - API billing can include large tool contexts, automatic requests, media and compaction. The official app handles context and permissions. Account-specific integrations may differ.
 - Close the API instance completely to stop its local connector. Run `Install.cmd --verify` to check the release, or `Install.cmd --remove` to unregister the plugin. Removing the plugin does not erase either chat profile.
-- Run `checks/launcher.py`, `checks/remote.py`, `checks/roundtrip.py` and `checks/server_cli.py` with Python's `-I -B -X utf8` options. The integration checks use disposable profiles and simulated API responses.
+- Run `checks/launcher.py`, `checks/remote.py`, `checks/roundtrip.py`, `checks/keys.py` and `checks/server_cli.py` with Python's `-I -B -X utf8` options. The integration checks use disposable profiles and simulated API responses.

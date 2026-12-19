@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import http.client
+import hashlib
 import json
 
 from ledger import PluginError
@@ -47,6 +48,7 @@ def explain(status, error):
 class Client:
     def __init__(self, key):
         self._key = key
+        self.receipt = None
 
     def desktop_response(self, compact, body, begin, write):
         """Stream one native Codex request to the project API. Never forward client headers."""
@@ -56,7 +58,7 @@ class Client:
             conn.request("POST",path,body=body,headers={
                 "Authorization":"Bearer "+self._key, "Content-Type":"application/json",
                 "Accept":"application/json" if compact else "text/event-stream",
-                "User-Agent":"APIinCodex/0.12.1"})
+                "User-Agent":"APIinCodex/0.13.0"})
             res=conn.getresponse()
             if res.status!=200:
                 try:
@@ -74,5 +76,8 @@ class Client:
                 if total>MAX_RESPONSE:
                     raise PluginError("Response limit reached.")
                 write(part)
+            request_id=res.getheader("x-request-id") or ""
+            self.receipt={"http":200,"requestRef":hashlib.sha256(request_id.encode()).hexdigest()[:12]
+                          if request_id else None}
         finally:
             conn.close()

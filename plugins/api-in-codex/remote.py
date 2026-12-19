@@ -13,10 +13,18 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 import desktop as d
 import ledger as L
 import native
+import platform_support as host
 import projects
 
 UI=native.BASE.parent/"remote"/"desktop"
 MENTION="[@API in Codex](plugin://api-in-codex@api-in-codex-local)"
+ACTIVATE=(
+    MENTION+" remote on. Enable API mode in this chat only. Until I say API off, "
+    "pass each of my following ordinary text requests once to the installed plugin's remote-next command "
+    "on this computer. Keep the project folder. Use remote-next-edit only for edits I explicitly request. "
+    "Return the API answer and request count. If the plugin fails, report the error and stop. "
+    "Do not forward credentials, previous messages, or setup commands. No prompt hooks."
+)
 INSTALL=(
     "Install or update API in Codex on this connected computer for the current user. "
     "Use a fresh checkout of https://github.com/ae-seol/api-in-codex (main) outside this project. "
@@ -26,7 +34,7 @@ INSTALL=(
     "the server key is configured. Do not print, copy or request credentials, send a model request, "
     "open windows, start SSH, or change the current account or model provider."
 )
-DRAFTS={"open":"", "setup":INSTALL, "new":MENTION+" remote new", "run":MENTION+" remote run "}
+DRAFTS={"open":"", "setup":INSTALL, "new":MENTION+" remote new", "run":ACTIVATE, "off":MENTION+" remote off"}
 
 
 def canonical(path):
@@ -126,16 +134,40 @@ def link(device,tid,action):
     return "codex://threads/"+tid+"?"+urlencode(params)
 
 
-def launch(ref,tid,action,*,separate=True,pasted=None):
-    _,device,_,_,_=entry(ref)
+def transfer_draft(device,tid,action,reply,name,check):
+    import device_keys
+    if action=="offer":
+        request=device_keys.start(device,tid)
+        return (MENTION+" remote offer "+request+
+                "\nUse the installed API in Codex 0.13.0 remote-offer action in THIS chat. "
+                "Use stdin current:"+request[:22]+" to read this public request. Return just the AIC1R_ reply and fingerprint. "
+                "Do not request an API key or open a desktop.")
+    if not host.WINDOWS:
+        raise L.PluginError("Use the interactive terminal on the sending computer.")
+    safe_label="".join(x for x in name if x.isprintable())[:60]
+    label=safe_label+"  ·  Device "+L.digest(device)[:6]
+    package=device_keys.seal(device,tid,reply,label)
+    command="remote-accept-test" if check else "remote-accept"
+    return (MENTION+" "+command+" "+package+"\nUse stdin current:"+package[:22]+" "
+            "with the installed "+command+" command in this chat. Return only its status and receipt. "
+            "Never display, log or request a key."+
+            (" The import includes one paid API verification. No retries." if check else " No API call."))
+
+
+def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False):
+    _,device,_,name,_=entry(ref)
     if pasted:
         if action!="open":
             raise L.PluginError("Open the pasted link before preparing a request.")
         tid=parse_link(pasted,device)
     elif not tid or not any(r["id"]==tid for r in chats(ref)):
         raise L.PluginError("Select a chat from this remote project.")
-    url=link(device,tid,action)
     args=[str(native.installed_app())]
+    if action in ("offer","approve"):
+        draft=transfer_draft(device,tid,action,reply,name,check)
+        url=link(device,tid,"open")+"&"+urlencode({"prompt":draft})
+    else:
+        url=link(device,tid,action)
     env=d.window_env(d.HOME)
     if separate:
         # Only UI data has its own directory. The paired controller must use

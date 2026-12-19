@@ -109,9 +109,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise L.PluginError("Session closed.")
                 self.server.running.add(rid)
             client.desktop_response(compact,L.encode(params),begin,write)
+            self.server.last_receipt=getattr(client,"receipt",None)
             self.server.finish(rid,"done")
             self.server.report(params,compact,True)
         except Exception as exc:
+            if isinstance(exc,L.PluginError):
+                self.server.last_error=str(exc)
             if reserved:
                 self.server.finish(rid,"error")
                 self.server.report(params,compact,False)
@@ -136,6 +139,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.running=set()
         self.lock=threading.Lock()
         self.native_models=None
+        self.last_receipt=self.last_error=None
         self.report=lambda params,compact,success:None
 
     def client(self,rid):

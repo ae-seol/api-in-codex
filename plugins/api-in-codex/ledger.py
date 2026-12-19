@@ -1,4 +1,4 @@
-"""Windows project key storage and per-request bookkeeping."""
+"""Per-user project key storage and per-request bookkeeping."""
 from __future__ import annotations
 
 import ctypes as ct
@@ -28,7 +28,8 @@ class Blob(ct.Structure):
 
 def protect(value: bytes, decrypt=False) -> bytes:
     if os.name != "nt":
-        raise PluginError("Key storage requires Windows.")
+        import keybox
+        return keybox.linux_protect(value,decrypt)
     raw = ct.create_string_buffer(value)
     source = Blob(len(value), ct.addressof(raw))
     out = Blob()
@@ -91,7 +92,7 @@ THREAD = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
 
 def _state(con):
     saved=get(con,"key") is not None
-    return {"revision":get(con,"revision_v4",0),"ready":host.WINDOWS and saved,"key":saved}
+    return {"revision":get(con,"revision_v4",0),"ready":saved,"key":saved}
 
 
 def state():
@@ -100,8 +101,6 @@ def state():
 
 
 def preferences(data):
-    if not host.WINDOWS:
-        raise PluginError("Windows required.")
     with db() as con:
         s=_state(con)
         if data.get("revision")!=s["revision"]:
@@ -118,6 +117,8 @@ def preferences(data):
             put(con,"key",protect(key.encode("ascii")))
         else:
             raise PluginError("Unknown settings action.")
+        con.execute("DELETE FROM kv WHERE name LIKE 'transfer:%' OR name LIKE 'relay:%' OR name LIKE 'remote:%' OR name LIKE 'last:%'")
+        put(con,"key_imported",None)
         # Invalidate legacy replay and routing data when the credential changes.
         con.execute("DELETE FROM kv WHERE name LIKE 'route:v1:%' OR name LIKE 'window:%' "
                     "OR name LIKE 'trend:%' OR name LIKE 'image:%' OR name IN ('model_ids','last_tokens')")

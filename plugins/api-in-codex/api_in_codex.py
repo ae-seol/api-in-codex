@@ -72,7 +72,8 @@ def preferences(data):
         return {"chats":remote.chats(data.get("ref"))}
     if action=="remote-open":
         return remote.launch(data.get("ref"),data.get("id"),data.get("intent"),
-                             separate=data.get("separate",True) is not False,pasted=data.get("link"))
+                             separate=data.get("separate",True) is not False,pasted=data.get("link"),
+                             reply=data.get("reply"),check=data.get("check") is True)
     if action=="projects":
         return {"projects":projects.choices(native.PROFILE)}
     if action=="folder":
@@ -117,7 +118,10 @@ def preferences(data):
 
 
 def main(op):
-    if op in ("remote-status","remote-new","remote-run","remote-edit","remote-reset"):
+    if op=="share":
+        import device_keys
+        return device_keys.terminal_share()
+    if op.startswith("remote-"):
         import server_run
         return server_run.command(op)
     if op=="diagnose":

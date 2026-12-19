@@ -1,13 +1,13 @@
 {
   "name": "api-in-codex",
-  "version": "0.12.1",
-  "description": "Open an API desktop or run a task on a paired computer with its own project key.",
+  "version": "0.13.0",
+  "description": "Use an API desktop, enable text relay in a paired chat or approve an encrypted key copy.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",
   "interface": {
     "displayName": "API in Codex",
     "shortDescription": "Local and remote API chats",
-    "longDescription": "Open the official Windows desktop in an API profile, continue a chat or open a paired chat in a separate window. Run selected tasks with the connected computer's API key.",
+    "longDescription": "Open a local API desktop or a separate Remote window. Choose a paired chat for a server API session. Approve encrypted key copies individually.",
     "category": "Developer Tools",
     "composerIcon": "./assets/app.svg",
     "logo": "./assets/app.svg",

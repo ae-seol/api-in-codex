@@ -24,7 +24,7 @@ META = Path(".agents/plugins/marketplace.json")
 PLUGIN = ".codex-plugin/plugin.json"
 FILES = (PLUGIN, "api_in_codex.py", "ledger.py", "openai_api.py", "platform_support.py",
          "updater.py", "assets/app.svg", "desktop.py", "native.py", "projects.py", "handoff.py",
-         "remote.py", "server_run.py",
+         "remote.py", "server_run.py", "device_keys.py", "keybox.py",
          "skills/api-in-codex/SKILL.md", "skills/api-in-codex/agents/openai.yaml",
          "skills/api-in-codex-setup/SKILL.md", "skills/api-in-codex-setup/agents/openai.yaml")
 if host.WINDOWS:
@@ -35,7 +35,7 @@ def find_codex():
     folders = [Path(p.strip('"')) for p in os.get_exec_path() if p]
     if host.WINDOWS:
         desktop = Path(os.environ["LOCALAPPDATA"]) / "OpenAI/Codex/bin"
-        choices = [desktop / "codex.exe"]
+        choices = [Path(os.environ["LOCALAPPDATA"]) / "Programs/OpenAI/Codex/bin/codex.exe",desktop / "codex.exe"]
         choices += [p/"codex.exe" for p in folders if p.is_absolute()]
         if desktop.is_dir():
             choices += sorted(desktop.glob("*/codex.exe"), key=lambda f:f.stat().st_mtime_ns,
@@ -106,7 +106,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.12.1":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.13.0":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint

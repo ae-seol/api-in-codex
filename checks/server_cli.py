@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import re
 import sys
 import tempfile
 import uuid
@@ -24,6 +25,8 @@ class Fixture:
     def desktop_response(self,compact,body,begin,write):
         assert secret.encode() not in body and not compact
         data=json.loads(body)
+        self.receipt={"http":200,"requestRef":"fixture-only"}
+        challenge=re.search(r"Reply exactly (API_OK_[a-f0-9]+)",body.decode())
         prompts=[p["text"] for m in data["input"] if m.get("role")=="user"
                  for p in m["content"] if p.get("text","").startswith("Demo ")]
         assert data["model"]==d.MODEL
@@ -50,10 +53,11 @@ class Fixture:
             assert "Process exited with code 0" in outputs[-1]
             if not edit:
                 assert "SERVER_WORKSPACE_TEST" in outputs[-1]
-        seen.append(prompts)
+        if not challenge:
+            seen.append(prompts)
         emit("response.output_item.done",item={"type":"message","role":"assistant",
              "id":"msg_"+str(len(seen)),"phase":"final_answer",
-             "content":[{"type":"output_text","text":"Fixture "+str(len(seen))}]})
+             "content":[{"type":"output_text","text":challenge[1] if challenge else "Fixture "+str(len(seen))}]})
         emit("response.completed",response={"id":"resp_test","status":"completed","output":[]})
 
 
@@ -63,6 +67,9 @@ def test():
     assert L.THREAD.fullmatch(starter["thread"])
     assert starter["link"]=="codex://threads/"+starter["thread"]
     print("Blank native remote chat verified after restart",flush=True)
+    assert s.command("remote-check")["verified"]
+    assert s.command("remote-on")["active"]
+    print("Isolated API verification and opt-in checked",flush=True)
     parent=os.environ["CODEX_THREAD_ID"]
     def submit(n,expected,edit=False):
         result=s.run("Demo "+str(n),edit)
@@ -72,6 +79,13 @@ def test():
         print("Verified server turn",n,"context",expected,flush=True)
     submit(1,[1])
     submit(2,[1,2])
+    assert s.command("remote-status")["lastRun"]["http"]==200
+    assert not s.command("remote-off")["active"]
+    try:
+        s.run("Off",follow=True)
+        raise AssertionError("Follow-up accepted after off")
+    except L.PluginError:
+        pass
     os.environ["CODEX_THREAD_ID"]=str(uuid.uuid4())
     submit(3,[3])
     os.environ["CODEX_THREAD_ID"]=parent

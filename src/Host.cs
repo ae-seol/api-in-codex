@@ -54,7 +54,10 @@ internal static class Host {
             if(!maintenance && action!="run" && action!="chats" && action!="diagnose" && action!="update" && action!="setup"
                 && action!="status" && action!="window" && action!="hook"
                 && action!="remote-status" && action!="remote-new" && action!="remote-run"
-                && action!="remote-edit" && action!="remote-reset")
+                && action!="remote-edit" && action!="remote-reset" && action!="remote-on"
+                && action!="remote-off" && action!="remote-next" && action!="remote-next-edit"
+                && action!="remote-offer" && action!="remote-accept" && action!="remote-accept-test"
+                && action!="remote-check" && action!="share")
                 throw new Exception("Unsupported command.");
             if(action=="hook") {Console.WriteLine("{}");return 0;}
             string root=AppDomain.CurrentDomain.BaseDirectory;

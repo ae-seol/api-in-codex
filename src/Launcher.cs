@@ -9,7 +9,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("API in Codex")]
 [assembly: AssemblyDescription("API in Codex for Windows")]
 [assembly: AssemblyProduct("API in Codex")]
-[assembly: AssemblyVersion("0.12.1.0")]
+[assembly: AssemblyVersion("0.13.0.0")]
 
 internal static class Launcher {
     internal static string Check(string folder) {
