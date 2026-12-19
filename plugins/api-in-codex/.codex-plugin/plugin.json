@@ -1,6 +1,6 @@
 {
   "name": "api-in-codex",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Use the OpenAI API in your Codex chat.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",

@@ -131,7 +131,7 @@ class Client:
             raise PluginError("Request timed out. No automatic retry.")
         conn = http.client.HTTPSConnection(HOST, timeout=timeout)
         try:
-            headers = {"Authorization": "Bearer " + self._key, "User-Agent": "APIinCodex/0.6.0"}
+            headers = {"Authorization": "Bearer " + self._key, "User-Agent": "APIinCodex/0.7.0"}
             if body is not None:
                 headers["Content-Type"] = "application/json"
             conn.request("POST" if body is not None else "GET", "/v1/" + path, body=body, headers=headers)

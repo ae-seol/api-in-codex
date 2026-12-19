@@ -1,11 +1,17 @@
 ---
 name: api-in-codex-setup
-description: "Open Windows settings for API in Codex to manage a key, GPT model, speed, effort, context and image input."
+description: "Open API in Codex settings on Windows or check local setup on macOS and Linux."
 ---
 
 # API in Codex Setup
 
-For explicit setup only, resolve <plugin-root> to the absolute path two levels above this skill’s directory. Run once in the background.
+For explicit setup only, resolve <plugin-root> to the absolute path two levels above this skill’s directory. Run the command for the current platform once.
+
+On macOS and Linux, check the local configuration.
+
+    python3 -I -B -X utf8 '<plugin-root>/api_in_codex.py' connect
+
+On Windows, open settings in the background.
 
     & '<plugin-root>\ApiInCodexHost.exe' setup
 

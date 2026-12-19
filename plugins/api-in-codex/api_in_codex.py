@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT))
 import ledger as L
+import platform_support as host
 import compact
 import updater
 import vision
@@ -144,12 +145,15 @@ def dialogue(rows):
 
 
 def setup():
+    if not host.WINDOWS:
+        s = L.state()
+        return status(s)["answer"] if s["ready"] else host.setup_hint()
     exe = ROOT / "API in Codex.exe"
     if not exe.is_file():
         raise PluginError("Settings are missing. Reinstall API in Codex.")
     child = subprocess.Popen([str(exe)], cwd=ROOT, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                             close_fds=True, creationflags=host.NO_WINDOW)
     try:
         code = child.wait(timeout=0.55)
     except subprocess.TimeoutExpired:
@@ -235,7 +239,8 @@ def ask(messages, rid, settings, workdir, plan=None, images=None):
 
 def status(s):
     if not s["ready"]:
-        return {"answer": "API · key required · @API in Codex setup"}
+        return {"answer": "API · key required · @API in Codex setup"
+                if host.WINDOWS else host.setup_hint()}
     scope = {"single":"prompt", "all":"thread", "full":"full"}[s["history"]]
     speed = L.SPEEDS[s["service_tier"]].lower()
     out = {"answer": f"{s['model']} · speed={speed} · effort={s['effort']} · ctx={scope} · img={s['images']}"}
@@ -269,6 +274,8 @@ def current(preview=False):
             reply["notice"] = "No prompt sent · save key first"
         return reply
     manual = kind == "compact"
+    if manual and not host.WINDOWS:
+        return {"answer":"API · prompt-only mode · compaction unavailable"}
     if manual and s["history"] != "full":
         return {"answer":"API · save Full in settings first"}
     include = kind != "one" and s["history"] in ("all", "full")
@@ -288,7 +295,7 @@ def current(preview=False):
     images = vision.encode_images(sources)
     result = ask(messages, thread + "/" + turn + "/" + (item or L.digest(text)),
                  s, Path.cwd(), plan, images)
-    if s["images"] != "off" and result.get("files"):
+    if host.WINDOWS and s["images"] != "off" and result.get("files"):
         try:
             vision.remember_output(thread, turn, result["files"], s["revision"])
         except (OSError, PluginError, sqlite3.Error):

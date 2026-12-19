@@ -1,7 +1,7 @@
 {
   "name": "api-in-codex-local",
   "interface": {
-    "displayName": "API in Codex for Windows"
+    "displayName": "API in Codex"
   },
   "plugins": [
     {
