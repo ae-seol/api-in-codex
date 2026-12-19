@@ -139,9 +139,9 @@ def update():
             result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8",
                                      str(root/"install.py"), "install-quiet"],
                                     cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
-                                    timeout=240, creationflags=subprocess.CREATE_NO_WINDOW)
+                                    timeout=240, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if result.returncode:
-                raise PluginError("Update · install failed · close Settings and run Install.cmd")
+                raise PluginError("Update · install failed · rerun the installer")
         return {"answer": f"API · v{current} → v{version} · open a new chat"}
     except PluginError:
         raise

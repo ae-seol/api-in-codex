@@ -1,6 +1,6 @@
 # API in Codex
 
-Use the OpenAI API in your Codex chat on Windows.
+Use the OpenAI API in your Codex chat.
 
 **1. Tell Codex**
 
@@ -8,9 +8,9 @@ Use the OpenAI API in your Codex chat on Windows.
 Install https://github.com/ae-seol/api-in-codex
 ```
 
-**2. Save your key**
+**2. Connect your key**
 
-Enter your [OpenAI project key](https://platform.openai.com/api-keys) in the settings window. Click **Save**. Keep your key out of chat.
+On Windows, enter your [OpenAI project key](https://platform.openai.com/api-keys) in Settings and click **Save**. On macOS and Linux, set `OPENAI_API_KEY` before launching Codex. Keep your key out of chat.
 
 **3. Start a new chat**
 
@@ -23,7 +23,9 @@ Select **API in Codex** from the `@` menu and ask a question.
 `@API in Codex setup` · `@API in Codex status` · `@API in Codex update`
 
 <details>
-<summary>Context and images</summary>
+<summary>Windows settings</summary>
+
+**Recommend** selects **Full** and **On request**. Choose **Attached** instead if you want images from the current prompt sent automatically. Click **Save** to apply.
 
 **Prompt only** sends the current prompt. **Full** sends earlier visible questions and final answers to the [OpenAI compaction API](https://developers.openai.com/api/docs/guides/compaction) on first use in a thread with prior text, including ordinary Codex turns. It stores the returned window encrypted on this PC and reuses it with new messages. The window can retain some original text. Switching models or replacing a key can require a new window. After upgrading from 0.5.x, save **Full** once to opt in.
 
@@ -36,14 +38,16 @@ Compaction and image input can cost extra. Reused context still counts as input.
 <details>
 <summary>Install details</summary>
 
-Run `.\Install.cmd` from the repository root on Windows x64. It registers and verifies the plugin, then opens settings if needed. Restart Codex if the plugin is missing.
+From the repository root, run `.\Install.cmd` on Windows x64 or `python3 -I -B -X utf8 install.py install` on macOS and Linux. Restart Codex if the plugin is missing.
 
-The installer uses an existing Python 3.10+ runtime or downloads a [checksum-verified private copy](https://www.python.org/downloads/release/python-31411/). The Windows executables are unsigned. Build them from `src/` with `.\build.ps1` if preferred.
+**macOS and Linux preview** requires Python 3.10+ and a plugin-capable Codex CLI. It sends only the current prompt. The Windows settings window and Full mode are unavailable. To change the model or send images, set `API_IN_CODEX_MODEL` or `API_IN_CODEX_IMAGES` (`off`, `request`, `attached`) before starting Codex. On macOS you can also use a generic password in Keychain Access named `API in Codex` with your macOS username. The environment key takes precedence. Use `python3 -I -B install.py verify` to check the installation or `python3 -I -B install.py remove` to unregister it.
+
+The Windows installer uses an existing Python 3.10+ runtime or downloads a [checksum-verified private copy](https://www.python.org/downloads/release/python-31411/). The Windows executables are unsigned. Build them from `src/` with `.\build.ps1` if preferred.
 
 The update command checks this repository's main branch, verifies the downloaded Git tree, and installs a newer version. Start a new chat to load changes. Generated files go to `api-output/`.
 
 Settings refreshes the [GPT model list](https://developers.openai.com/api/reference/resources/models/methods/list) using your project key. It keeps the cached or bundled list when offline. Model visibility does not guarantee support for every tool, speed, or effort. [Fast](https://developers.openai.com/api/docs/guides/fast-mode) and [Ultrafast](https://developers.openai.com/api/docs/guides/ultrafast-mode) cost more.
 
-Run `.\Install.cmd --remove` to unregister. To clear the saved key and context, use **Remove** in settings first.
+On Windows, run `.\Install.cmd --remove` to unregister. To clear the saved key and context, use **Remove** in settings first.
 
 </details>

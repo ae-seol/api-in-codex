@@ -31,13 +31,17 @@ def _sources(content):
 
 
 def _file(value):
-    if not isinstance(value, str) or not re.match(r"^[A-Za-z]:[\\/]", value) or ":" in value[2:]:
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise L.PluginError(MISSING)
+    if os.name == "nt" and (not re.match(r"^[A-Za-z]:[\\/]", value) or ":" in value[2:]):
+        raise L.PluginError(MISSING)
+    if os.name != "nt" and value.startswith("//"):
         raise L.PluginError(MISSING)
     path = Path(value)
     if path.suffix.lower() not in (".png", ".webp", ".jpg", ".jpeg"):
         raise L.PluginError(MISSING)
     try:
-        if path.resolve(strict=True) != path or not path.is_file():
+        if path.is_symlink() or not path.is_file() or (os.name=="nt" and path.resolve(strict=True) != path):
             raise L.PluginError(MISSING)
         with path.open("rb") as src:
             return src.read(MAX_BYTES + 1)

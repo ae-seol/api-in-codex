@@ -67,6 +67,10 @@ internal sealed class Settings {
                                "API in Codex",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
                 Apply("forget");
         };
+        Find<Button>("Recommend").Click+=(s,e)=>{
+            SelectOption("Scope","full");
+            SelectOption("Images","request");
+        };
         Find<Button>("Save").Click+=(s,e)=>Apply("save");
         Find<Button>("Cancel").Click+=(s,e)=>win.Close();
         win.Closed+=(s,e)=>{closed=true;generation++;key.Clear();};
@@ -184,7 +188,6 @@ internal sealed class Settings {
         generation++;
         revision=Convert.ToInt32(state["revision"]);
         stored=(bool)state["key"];
-        Find<TextBlock>("Status").Text=stored?"Saved locally":"Local";
         hint.Text=stored?"••••••••••••":"sk-proj-…";
         forget.Visibility=stored?Visibility.Visible:Visibility.Collapsed;
         key.Clear();

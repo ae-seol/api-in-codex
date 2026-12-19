@@ -1,0 +1,38 @@
+name: macOS install check
+on:
+  push:
+    branches: ["checks/macos-0.7.0"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check native CLI and install in an empty profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          unset OPENAI_API_KEY
+          export HOME="$RUNNER_TEMP/isolated-user"
+          export CODEX_HOME="$HOME/.codex"
+          mkdir -p "$CODEX_HOME"
+          PY=python3
+          if ! "$PY" -c 'import sys;assert sys.version_info >= (3,10)'; then PY=python3.12; fi
+          "$PY" --version
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-fund --no-audit @openai/codex@0.167.0
+          export PATH="$RUNNER_TEMP/cli/node_modules/.bin:$PATH"
+          codex --version
+          "$PY" -I -B -X utf8 install.py install-quiet
+          "$PY" -I -B -X utf8 install.py verify
+          ROOT="$CODEX_HOME/plugins/cache/api-in-codex-local/api-in-codex/0.7.0"
+          test ! -e "$ROOT/ApiInCodexHost.exe"
+          "$PY" -I -B -X utf8 "$ROOT/api_in_codex.py" status | grep -F 'Keychain Access'
+          "$PY" -I -B -X utf8 "$ROOT/api_in_codex.py" connect | grep -F 'Keychain Access'
+          "$PY" -I -B -X utf8 install.py remove
+          test ! -e "$ROOT/api_in_codex.py"

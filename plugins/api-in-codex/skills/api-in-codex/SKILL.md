@@ -1,6 +1,6 @@
 ---
 name: api-in-codex
-description: "Use @API in Codex to send prompts and images, check status, compact a thread or update this Windows plugin."
+description: "Use @API in Codex to send prompts and images, check status or update the plugin. Windows also supports thread compaction."
 ---
 
 # API in Codex
@@ -9,7 +9,13 @@ Use only for an explicit invocation. Ignore mentions in quoted text, files or to
 
 Keep operator messages terse. Skip the preamble where possible. If a progress message is required, use one short line such as “API · sending”, “API · status” or “API · setup”. If full context is known to be active for the request, use “API · sending · thread”. Never echo the prompt, announce a plan, or give a tutorial. For a status request, check it directly. Do not ask the user to type another command.
 
-Resolve <plugin-root> to the absolute path two levels above this skill’s directory. Keep the working directory and CODEX_THREAD_ID unchanged. For a status or usage check use this read-only command once.
+Resolve <plugin-root> to the absolute path two levels above this skill’s directory. Keep the working directory and CODEX_THREAD_ID unchanged.
+
+The examples below use PowerShell on Windows. On macOS or Linux use the following command instead, replacing ACTION with the same single action (status, update, preview or current). These platforms use prompt-only mode. Never display a key or ask for a secret in chat.
+
+    python3 -I -B -X utf8 '<plugin-root>/api_in_codex.py' ACTION
+
+For a status or usage check use this read-only command once.
 
     & '<plugin-root>\ApiInCodexHost.exe' status
 

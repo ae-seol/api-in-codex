@@ -145,7 +145,7 @@
         <Grid>
           <TextBlock Text="API key" Style="{StaticResource label}"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,13,0,6">
-            <TextBlock Name="Status" Text="Local" Foreground="#555555" FontSize="12" VerticalAlignment="Center"/>
+            <TextBlock Name="Status" Text="Encrypted locally" Foreground="#555555" FontSize="12" VerticalAlignment="Center"/>
             <Button Name="Forget" Padding="0" Margin="12,0,0,0" FontSize="12" Content="Remove" Visibility="Collapsed"/>
           </StackPanel>
         </Grid>
@@ -205,7 +205,7 @@
         <UniformGrid Name="Images">
           <RadioButton Name="Off" GroupName="Images" Tag="off" Content="Off" IsChecked="True" ToolTip="Text only"/>
           <RadioButton Name="OnRequest" GroupName="Images" Tag="request" Content="On request" ToolTip="Use /image to send the attached images or the latest available image. Image input is billed."/>
-          <RadioButton Name="Attached" GroupName="Images" Tag="attached" Content="Attached" ToolTip="Send images attached to this prompt. Image input is billed."/>
+          <RadioButton Name="Attached" GroupName="Images" Tag="attached" Content="Attached" ToolTip="Automatically send up to four images from this prompt (20 MiB total). Image input is billed."/>
         </UniformGrid>
         <TextBlock Name="Problem" Margin="0,12,0,0" Visibility="Collapsed" FontWeight="SemiBold" TextWrapping="Wrap"/>
       </StackPanel>
@@ -213,6 +213,9 @@
         <Grid>
           <TextBlock Name="Version" VerticalAlignment="Center" Foreground="#555555" FontSize="12" FontFamily="Consolas"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Name="Recommend" Content="Recommend" BorderThickness="1" Width="112" Height="36" Margin="0,0,8,0"
+                    ToolTip="Select Full + On request. Save to apply."
+                    AutomationProperties.HelpText="Select Full context and On request images. Keep the key, model, speed and effort."/>
             <Button Name="Cancel" IsCancel="True" Content="Cancel" Width="82" Height="36" Margin="0,0,8,0"/>
             <Button Name="Save" IsDefault="True" Content="Save" Width="90" Height="36" Foreground="White" Background="Black"/>
           </StackPanel>

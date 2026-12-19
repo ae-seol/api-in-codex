@@ -1,4 +1,4 @@
-"""Install or verify this checkout for the current Windows user via Codex CLI."""
+"""Install or verify this checkout for the current user via Codex CLI."""
 from __future__ import annotations
 
 from hashlib import sha256
@@ -11,7 +11,10 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent
 SOURCE = ROOT / "plugins" / "api-in-codex"
-DATA = Path(os.environ["LOCALAPPDATA"]) / "API in Codex"
+sys.path.insert(0, str(SOURCE))
+import platform_support as host
+
+DATA = host.data_dir()
 CATALOG = DATA / "catalog"
 MARKER = CATALOG / ".api-in-codex"
 OWNER = "API in Codex local marketplace 1"
@@ -19,27 +22,37 @@ MARKET = "api-in-codex-local"
 SELECTOR = "api-in-codex@" + MARKET
 META = Path(".agents/plugins/marketplace.json")
 PLUGIN = ".codex-plugin/plugin.json"
-FILES = (PLUGIN, "api_in_codex.py", "ledger.py", "openai_api.py", "artifacts.py",
+FILES = (PLUGIN, "api_in_codex.py", "ledger.py", "openai_api.py", "artifacts.py", "platform_support.py",
          "compact.py", "model_catalog.py", "updater.py", "vision.py",
-         "API in Codex.exe", "ApiInCodexHost.exe", "assets/app.svg",
+         "assets/app.svg",
          "skills/api-in-codex/SKILL.md", "skills/api-in-codex/agents/openai.yaml",
          "skills/api-in-codex-setup/SKILL.md", "skills/api-in-codex-setup/agents/openai.yaml")
+if host.WINDOWS:
+    FILES += ("API in Codex.exe", "ApiInCodexHost.exe")
 
 
 def find_codex():
-    desktop = Path(os.environ["LOCALAPPDATA"]) / "OpenAI/Codex/bin"
     folders = [Path(p.strip('"')) for p in os.get_exec_path() if p]
-    choices = [desktop / "codex.exe"]
-    choices += [p/"codex.exe" for p in folders if p.is_absolute()]
-    if desktop.is_dir():
-        choices += sorted(desktop.glob("*/codex.exe"), key=lambda f:f.stat().st_mtime_ns,
-                          reverse=True)
-    choices += [p/"codex.cmd" for p in folders if p.is_absolute()]
+    if host.WINDOWS:
+        desktop = Path(os.environ["LOCALAPPDATA"]) / "OpenAI/Codex/bin"
+        choices = [desktop / "codex.exe"]
+        choices += [p/"codex.exe" for p in folders if p.is_absolute()]
+        if desktop.is_dir():
+            choices += sorted(desktop.glob("*/codex.exe"), key=lambda f:f.stat().st_mtime_ns,
+                              reverse=True)
+        choices += [p/"codex.cmd" for p in folders if p.is_absolute()]
+    else:
+        choices = [p/"codex" for p in folders if p.is_absolute()]
+        if host.MAC:
+            choices += [base/app/"Contents/Resources/codex"
+                        for base in (Path("/Applications"), Path.home()/"Applications")
+                        for app in ("Codex.app", "ChatGPT.app")]
     for candidate in choices:
-        if (candidate.is_file() and not candidate.resolve().is_relative_to(ROOT)
+        if (candidate.is_file() and os.access(candidate, os.X_OK)
+                and not candidate.resolve().is_relative_to(ROOT)
                 and not candidate.resolve().is_relative_to(CATALOG.resolve())):
             return candidate
-    raise RuntimeError("Codex was not found. Start Codex for Windows once or install a plugin-capable Codex CLI.")
+    raise RuntimeError("Codex not found. Install a plugin-capable Codex CLI and check PATH.")
 
 
 def run(*args, read=False):
@@ -47,7 +60,7 @@ def run(*args, read=False):
     # mistaken for one registered for the current Windows user.
     result = subprocess.run([str(find_codex()), "plugin", *args], cwd=DATA,
                             stdin=subprocess.DEVNULL, capture_output=True, timeout=100,
-                            creationflags=subprocess.CREATE_NO_WINDOW)
+                            creationflags=host.NO_WINDOW)
     if result.returncode:
         detail = result.stderr.decode("utf-8", errors="replace").strip()[-900:]
         raise RuntimeError(f"codex plugin {' '.join(args[:2])} failed. {detail}")
@@ -93,7 +106,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.6.0":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.7.0":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint
@@ -117,9 +130,11 @@ def verify(content, target, version):
             file = path / name
             if not file.is_file() or file.read_bytes() != data:
                 raise RuntimeError("The installed file does not match this release: " + name)
-    result = subprocess.run([str(cached / "ApiInCodexHost.exe"), "status"], cwd=DATA,
+    cmd = ([str(cached/"ApiInCodexHost.exe")] if host.WINDOWS else
+           [sys.executable, "-I", "-B", "-X", "utf8", str(cached/"api_in_codex.py")])
+    result = subprocess.run(cmd + ["status"], cwd=DATA,
                             stdin=subprocess.DEVNULL, capture_output=True, timeout=35,
-                            creationflags=subprocess.CREATE_NO_WINDOW)
+                            creationflags=host.NO_WINDOW)
     if result.returncode or not json.loads(result.stdout).get("answer"):
         raise RuntimeError("The installed plugin failed its local status check.")
     print(f"Verified {SELECTOR} {version}: registered, installed, enabled, and ready for local commands.")
@@ -172,13 +187,13 @@ def install(content, target, manifest, version):
 
 
 def main(action):
-    if os.name != "nt" or sys.version_info < (3, 10):
-        raise RuntimeError("Windows with Python 3.10 or newer is required.")
+    if sys.version_info < (3, 10):
+        raise RuntimeError("Python 3.10 or newer is required.")
     if CATALOG.exists() and (not MARKER.is_file() or MARKER.read_text("utf-8") != OWNER):
         raise RuntimeError("Unrecognized marketplace directory. Nothing was changed.")
     if CATALOG.resolve().parent != DATA.resolve():
         raise RuntimeError("Unexpected catalog location.")
-    DATA.mkdir(parents=True, exist_ok=True)
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
     if action == "remove":
         if not MARKER.is_file() or not registered():
             raise RuntimeError("No managed registration found.")
@@ -191,29 +206,30 @@ def main(action):
         verify(content, target, version)
         return
     if action not in ("install", "install-quiet"):
-        raise RuntimeError("Use Install.cmd to install, verify or remove.")
+        raise RuntimeError("Use install, install-quiet, verify or remove.")
     cached = install(content, target, manifest, version)
     sys.path.insert(0, str(cached))
     import ledger
     ready = ledger.state()["ready"]
-    if not ready and action == "install":
+    if not ready and action == "install" and host.WINDOWS:
         with open(os.devnull, "wb") as null:
             window = subprocess.Popen([str(cached / "API in Codex.exe")], cwd=cached,
                                       stdin=subprocess.DEVNULL, stdout=null, stderr=null,
-                                      creationflags=subprocess.CREATE_NO_WINDOW)
+                                      creationflags=host.NO_WINDOW)
         try:
             if window.wait(timeout=0.6):
                 raise RuntimeError("Installed, but setup failed to open. Use @API in Codex setup.")
         except subprocess.TimeoutExpired:
             pass
     if not ready:
-        print("Enter your project key only in Windows settings. Open it with @API in Codex setup.")
+        print("Enter your project key only in Windows settings. Open it with @API in Codex setup."
+              if host.WINDOWS else host.setup_hint())
     print("Use @API in Codex status in a new local chat. Restart Codex if the plugin is missing.")
 
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1] if len(sys.argv) == 2 else "")
+        main("install" if len(sys.argv) == 1 else sys.argv[1] if len(sys.argv) == 2 else "")
     except (OSError, RuntimeError, KeyError, ValueError, subprocess.SubprocessError) as exc:
         print("API in Codex setup failed.", str(exc), file=sys.stderr)
         sys.exit(1)

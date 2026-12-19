@@ -1,4 +1,4 @@
-"""Windows-only key storage and one-dispatch-per-Codex-turn bookkeeping."""
+"""Per-turn request bookkeeping and Windows key storage."""
 from __future__ import annotations
 
 import ctypes as ct
@@ -12,8 +12,9 @@ import re
 import sqlite3
 import time
 import model_catalog as catalog
+import platform_support as host
 
-HOME = Path(os.environ["LOCALAPPDATA"]) / "API in Codex"
+HOME = host.data_dir()
 MODELS = catalog.FALLBACK
 SPEEDS = {"default": "Standard", "fast": "Fast", "ultrafast": "Ultrafast"}
 KEY_PATTERN = re.compile(r"sk-proj-[A-Za-z0-9_-]{16,480}")
@@ -73,7 +74,7 @@ def encode(data):
 
 @contextmanager
 def db():
-    HOME.mkdir(parents=True, exist_ok=True)
+    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     con = sqlite3.connect(HOME / "settings.sqlite3", timeout=5)
     try:
         con.execute("PRAGMA secure_delete=ON")
@@ -105,6 +106,16 @@ def _state(con):
     summary = json.loads(get(con, "last_tokens", "{}")).get("summary", "")
     if not summary.startswith(("Input ", "Token usage")):
         summary = "No token usage recorded yet."
+    if not host.WINDOWS:
+        # The portable preview never stores a secret, an image reference or a context window.
+        available = host.has_project_key()
+        model = os.getenv("API_IN_CODEX_MODEL", MODELS[0])
+        images = os.getenv("API_IN_CODEX_IMAGES", "off")
+        if images not in ("off", "request", "attached"):
+            raise PluginError("Invalid API_IN_CODEX_IMAGES.")
+        validate_processing(model, "default", "default")
+        return dict(key=available, ready=available, revision=0, model=model, history="single",
+                    images=images, service_tier="default", effort="default", summary=summary)
     return {
         "key": key,
         "ready": key and bool(cfg),
@@ -142,8 +153,10 @@ def refresh_models(data, fetch):
             if not KEY_PATTERN.fullmatch(provided):
                 raise PluginError("Check project key.")
             key = provided
-        elif s["key"]:
+        elif s["key"] and host.WINDOWS:
             key = protect(get(con, "key"), True).decode("ascii")
+        elif s["key"]:
+            key = host.project_key()
         else:
             raise PluginError("Enter a project key.")
     try:
@@ -162,6 +175,8 @@ def refresh_models(data, fetch):
 
 def preferences(data):
     """Private stdin channel from the settings window. Never return key material."""
+    if not host.WINDOWS:
+        raise PluginError(host.setup_hint())
     with db() as con:
         s = _state(con)
         if data.get("revision") != s["revision"]:
@@ -212,7 +227,10 @@ def begin(rid, revision):
         uid = digest(rid)
         if con.execute("SELECT 1 FROM calls WHERE id=?", (uid,)).fetchone():
             raise PluginError("This request was already processed. No duplicate was sent.")
-        key = protect(get(con, "key"), True).decode("ascii")
+        key = (protect(get(con, "key"), True).decode("ascii") if host.WINDOWS
+               else host.project_key())
+        if not KEY_PATTERN.fullmatch(key):
+            raise PluginError("API · project key required")
         con.execute("INSERT INTO calls VALUES (?,?,0,'pending')", (uid, int(time.time())))
     return key
 
