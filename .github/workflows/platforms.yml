@@ -52,34 +52,9 @@ jobs:
           test -z "$(find "$plugin" -iname '*.exe' -print)"
           python -I -B -X utf8 "$plugin/api_in_codex.py" status | grep -F "key required"
           test ! -e "$CODEX_HOME/auth.json"
-      - name: Run isolated tests and platform simulations
-        shell: bash
-        run: |
-          set -euo pipefail
-          for check in keychain launcher web_settings speed return_watch macos linux; do
-            python -I -B -X utf8 "checks/$check.py" -v
-          done
-      - name: Verify model selection and API profile resume with loopback responses
-        shell: bash
-        run: python -I -B -X utf8 checks/picker_cli.py
-      - name: Exercise local forks, opt-out, empty chats and duplicate returns
-        shell: bash
-        run: python -I -B -X utf8 checks/roundtrip.py
-      - name: Test Security.framework and encrypted storage with an ephemeral keychain
-        if: runner.os == 'macOS' && !cancelled()
-        shell: bash
-        run: |
-          set -euo pipefail
-          chain="$HOME/test.keychain-db"
-          security create-keychain -p '' "$chain"
-          security unlock-keychain -p '' "$chain"
-          security list-keychains -d user -s "$chain"
-          security default-keychain -d user -s "$chain"
-          python -I -B -X utf8 checks/macos_hosted.py store
-          python -I -B -X utf8 checks/macos_hosted.py read
-          echo "::notice::Keychain save, reopen and forget passed"
       - name: Check the official signed Mac app and a visible project window
-        if: runner.os == 'macOS' && !cancelled()
+        if: runner.os == 'macOS' && !cancelled() && env.TEST_PLUGIN != ''
+        timeout-minutes: 5
         shell: bash
         run: |
           set -euo pipefail
@@ -93,7 +68,48 @@ jobs:
           codesign --verify --strict --verbose=2 "$HOME/Applications/ChatGPT.app"
           echo "::notice::Verified the pinned macOS app archive and signature"
           swiftc checks/window.swift -o "$RUNNER_TEMP/check-window"
-          python -I -B -X utf8 checks/macos_hosted.py window
+          echo "::notice::Window measurement tool ready"
+          python -u -I -B -X utf8 checks/macos_hosted.py window
+      - name: Create a temporary Keychain on the hosted Mac
+        if: runner.os == 'macOS' && !cancelled() && env.TEST_PLUGIN != ''
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          chain="$HOME/test.keychain-db"
+          security create-keychain -p fixture "$chain"
+          security set-keychain-settings -lut 600 "$chain"
+          security unlock-keychain -p fixture "$chain"
+          security list-keychains -d user -s "$chain"
+          security default-keychain -d user -s "$chain"
+          echo "::notice::Disposable keychain is available"
+      - name: Save encrypted synthetic data using Security.framework
+        if: runner.os == 'macOS' && !cancelled() && env.TEST_PLUGIN != ''
+        timeout-minutes: 2
+        shell: bash
+        run: python -u -I -B -X utf8 checks/macos_hosted.py store
+      - name: Decrypt in another process and remove the synthetic credential
+        if: runner.os == 'macOS' && !cancelled() && env.TEST_PLUGIN != ''
+        timeout-minutes: 1
+        shell: bash
+        run: python -u -I -B -X utf8 checks/macos_hosted.py read
+      - name: Run isolated tests and platform simulations
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for check in keychain launcher web_settings speed return_watch macos linux; do
+            python -I -B -X utf8 "checks/$check.py" -v
+          done
+      - name: Verify model selection and API profile resume with loopback responses
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python -I -B -X utf8 checks/picker_cli.py
+      - name: Exercise local forks, opt-out, empty chats and duplicate returns
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python -I -B -X utf8 checks/roundtrip.py
       - name: Remove the plugin from the disposable profile
         if: always() && env.TEST_PLUGIN != ''
         shell: bash

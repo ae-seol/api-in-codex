@@ -1,5 +1,6 @@
 """Real Mac integration checks for an isolated, ephemeral GitHub-hosted VM only."""
 import io
+import ctypes as ct
 import json
 import os
 from pathlib import Path
@@ -21,8 +22,17 @@ def main(action):
     import ledger as L
     import native as n
     assert d.HOME==Path.home()/".codex"
+    if action in ("store","read"):
+        # In CI, fail with OSStatus instead of waiting for a Keychain dialog.
+        allowed=keybox._security().SecKeychainSetUserInteractionAllowed
+        allowed.argtypes=[ct.c_ubyte]
+        allowed.restype=ct.c_int32
+        assert allowed(0)==0
+        print("::notice::Security.framework ready for "+action)
     if action=="store":
         assert not L.state()["ready"]
+        keybox.sodium()
+        print("::notice::Verified native encryption runtime")
         key="sk-proj-"+secrets.token_hex(20)
         L.preferences(dict(action="save",revision=0,key=key))
         with L.db() as db:
@@ -30,14 +40,14 @@ def main(action):
             assert record.startswith(keybox._KEYCHAIN_V1) and key.encode() not in record
         assert not (Path.home()/".config/api-in-codex/local.wrap").exists()
         (Path.home()/"check").write_text(L.digest(key))
-        print("Synthetic credential saved with Keychain and libsodium")
+        print("::notice::Synthetic credential saved with Keychain and libsodium")
     elif action=="read":
         key=L.begin("test",L.state()["revision"])
         assert secrets.compare_digest(L.digest(key),(Path.home()/"check").read_text())
         L.finish("test","done")
         L.preferences(dict(action="forget",revision=L.state()["revision"]))
         assert not L.state()["ready"]
-        print("New process decrypted the fixture and removed it")
+        print("::notice::New process decrypted the fixture and removed it")
     elif action=="window":
         app=n.installed_app()
         assert app.is_relative_to(Path.home()/"Applications")
@@ -64,6 +74,7 @@ def main(action):
             raise L.PluginError("Inference disabled in CI.")
         def observe(**result):
             assert len(launched)==1 and "error" not in result
+            print("::notice::Official app process running")
             proc=launched[0]
             try:
                 status=json.loads((n.BASE/"status.json").read_bytes())
@@ -92,4 +103,11 @@ def main(action):
 
 
 if __name__=="__main__":
-    main(sys.argv[1])
+    try:
+        main(sys.argv[1])
+    except Exception as exc:
+        import traceback
+        line=traceback.extract_tb(exc.__traceback__)[-1]
+        detail=str(exc) if type(exc).__name__=="PluginError" else type(exc).__name__
+        print(f"::error::{Path(line.filename).name} at {line.lineno} · {detail}")
+        raise

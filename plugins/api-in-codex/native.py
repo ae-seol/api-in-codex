@@ -243,15 +243,18 @@ def new_return_chat(project):
     import handoff
 
     class Starter(projects.ProjectClient):
-        methods=("initialize","initialized","thread/start","thread/read","thread/name/set")
+        methods=("initialize","initialized","project/list","project/create","thread/start","thread/read","thread/name/set")
 
     def verify(row,tid):
         if (row.get("id")!=tid or row.get("modelProvider")!=PROVIDER
-                or not Path(row["cwd"]).samefile(project) or row.get("forkedFromId")):
+                or row.get("projectId")!=project_id or not Path(row["cwd"]).samefile(project)
+                or row.get("forkedFromId")):
             raise L.PluginError("Could not verify a new API chat in the selected folder.")
 
     with Starter(PROFILE) as app:
-        row=app.call("thread/start",dict(cwd=str(project),threadSource="user",modelProvider=PROVIDER))["thread"]
+        project_id=projects.project_id(app,project)
+        row=app.call("thread/start",dict(cwd=str(project),projectId=project_id,
+                                         threadSource="user",modelProvider=PROVIDER))["thread"]
         tid=handoff.check_id(row.get("id"))
         verify(row,tid)
         app.call("thread/name/set",dict(threadId=tid,name=datetime.now().strftime("API · %Y-%m-%d %H:%M:%S")))

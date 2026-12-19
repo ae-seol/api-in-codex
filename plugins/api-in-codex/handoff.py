@@ -168,6 +168,7 @@ def transfer(project,label,tid,automatic=False):
         for row in reversed(lineage):
             copy_log(locate(src,row),src,dst)
         with Client(dst) as create:
+            project_id=projects.project_id(create,project)
             # Force the official rollout scanner to discover the newly staged parents.
             list(create.list("thread/list",modelProviders=[],useStateDbOnly=False))
             # On a fresh profile the paginated index can be empty until fork hydrates it.
@@ -175,13 +176,17 @@ def transfer(project,label,tid,automatic=False):
             new=create.call("thread/fork",dict(threadId=tid,cwd=workspace,lastTurnId=turn,
                             excludeTurns=True,deferGoalContinuation=True))["thread"]
             fork=check_id(new["id"])
-            if fork==tid or new.get("forkedFromId")!=tid:
+            if fork==tid or new.get("forkedFromId")!=tid or not Path(new["cwd"]).samefile(workspace):
                 raise L.PluginError("Could not verify the fork.")
             if (new.get("modelProvider")==native.PROVIDER)!=(target=="API"):
                 raise L.PluginError("The target profile uses a different provider.")
             inherited=last(create,fork)
             if inherited!=turn:
                 raise L.PluginError("Could not verify the last inherited turn.")
+            if project_id and new.get("projectId")!=project_id:
+                assigned=create.call("thread/metadata/update",dict(threadId=fork,projectId=project_id))["thread"]
+                if assigned.get("id")!=fork or assigned.get("projectId")!=project_id:
+                    raise L.PluginError("Could not verify the new branch's project.")
             name=(lineage[0].get("name") or "Continued chat")[:120]
             create.call("thread/name/set",dict(threadId=fork,name=name))
         native.atomic_write(directory/(fork+".json"),L.encode(dict(parent=tid,turn=turn,auto=False,

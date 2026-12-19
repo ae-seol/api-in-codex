@@ -87,7 +87,7 @@ class MacLaunch(unittest.TestCase):
             self.assertIn("--strict",args)
             self.assertIn("2DC432GLL2"," ".join(args))
             return subprocess.CompletedProcess(args,int(Path(args[-1]) not in self.trusted))
-        self.assertEqual(args,[str(host.bundled_cli(self.bundle)[0]),"debug","models"])
+        self.assertEqual(args,[str(host.bundled_cli(self.bundle)[0]),"debug","models",*d.METADATA_FLAGS])
         self.assertEqual(kwargs["cwd"],d.HOME)
         self.assertNotIn(d.TOKEN,kwargs["env"])
         model=dict(slug=d.MODEL,visibility="list",supported_in_api=True)

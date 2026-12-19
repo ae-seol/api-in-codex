@@ -17,8 +17,8 @@ import platform_support as host
 
 
 class ProjectClient:
-    methods=("initialize","initialized","project/list","project/import","thread/list",
-             "thread/read","thread/turns/list","thread/fork","thread/name/set")
+    methods=("initialize","initialized","project/list","project/create","thread/list",
+             "thread/read","thread/turns/list","thread/fork","thread/name/set","thread/metadata/update")
 
     def __init__(self,home):
         self.home=home
@@ -28,9 +28,7 @@ class ProjectClient:
         env={k:v for k,v in os.environ.items() if not k.upper().startswith(("CODEX_","OPENAI_","API_IN_CODEX","CHATGPT_"))
              and not any(s in k.upper() for s in ("API_KEY","TOKEN","PASSWORD","SECRET"))}
         env.update(CODEX_HOME=str(self.home), CODEX_SQLITE_HOME=str(self.home), CODEX_DISABLE_AUTO_UPDATE="1")
-        args=[str(d.codex_executable()),"app-server","--listen","stdio://"]
-        # No plugin catalog or startup sync is needed for metadata operations.
-        args+=["--disable","plugins"]
+        args=[str(d.codex_executable()),"app-server","--listen","stdio://",*d.METADATA_FLAGS]
         self.process=subprocess.Popen(args,
             cwd=self.home,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
             encoding="utf8",creationflags=host.NO_WINDOW)
@@ -52,13 +50,14 @@ class ProjectClient:
             self.process.wait(2)
         except (subprocess.TimeoutExpired,OSError):
             self.process.kill()
+            self.process.wait()
         self.process.stdout.close()
 
     def call(self,method,params,reply=True):
         if method not in self.methods:
             raise L.PluginError("Unexpected project operation.")
-        if method=="project/import" and self.home.resolve()==d.HOME:
-            raise L.PluginError("Cannot edit the original profile.")
+        if method=="project/create" and self.home.resolve()==d.HOME:
+            raise L.PluginError("Cannot register a project in the original profile.")
         self.seq+=1
         request=dict(jsonrpc="2.0",method=method,params=params)
         if reply:
@@ -192,24 +191,34 @@ def choices(profile):
         return result
 
 
-def link(profile):
-    if profile.resolve()==d.HOME or profile.resolve()!=profile:
-        raise L.PluginError("Project profile is not isolated.")
-    with ProjectClient(d.HOME) as original:
-        source=list(original.list())
-    with ProjectClient(profile) as target:
-        existing={os.path.normcase(p) for r in target.list() for entry in r["roots"]
-                  if path_type(entry["path"])=="Local" and (p:=local_root(entry["path"]))}
-        added=0
-        for record in source:
-            paths=[local_root(v["path"]) if path_type(v["path"])=="Local" else None for v in record["roots"]]
-            if not paths or not all(paths) or any(os.path.normcase(p) in existing for p in paths):
+def project_id(app,project):
+    """Reuse a matching project. Only the API profile may register the selected folder."""
+    import native
+    folder=Path(project).resolve(strict=True)
+    def matches(record):
+        for entry in record["roots"]:
+            path=entry.get("path")
+            kind=path_type(path)
+            if not kind or kind!=path_type(str(folder)):
                 continue
-            target.call("project/import",dict(idempotencyKey="api-project-"+L.digest(record["id"]),
-                                               roots=[dict(path=p) for p in paths],name=record["name"],threads=[]))
-            existing.update(os.path.normcase(p) for p in paths)
-            added+=1
-        return {"source":len(source),"linked":added,"available":len(list(target.list()))}
+            if kind=="WSL" and norm(path)!=norm(folder):
+                continue  # Do not wake up other distributions.
+            try:
+                if Path(path).samefile(folder):
+                    return True
+            except (OSError,ValueError):
+                continue
+        return False
+    for record in app.list():
+        if matches(record):
+            return record["id"]
+    if app.home.resolve()!=native.PROFILE.resolve():
+        return None
+    created=app.call("project/create",dict(name=folder.name or str(folder),roots=[dict(path=str(folder))],
+                     idempotencyKey="api-project-"+L.digest(norm(folder))))["project"]
+    if not matches(created):
+        raise L.PluginError("The API project points to another folder.")
+    return created["id"]
 
 
 def norm(value):

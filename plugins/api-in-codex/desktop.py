@@ -25,6 +25,9 @@ if HOME == (Path.home()/".api-in-codex/official/codex").resolve():
     HOME = (Path.home()/".codex").resolve()
 LOOPBACK = "127.0.0.1"
 TOKEN = "API_IN_CODEX_WINDOW_TOKEN"
+# Suppress startup work in short-lived metadata processes only. Older releases
+# have a separate prefetch flag, which newer versions treat as a retired config.
+METADATA_FLAGS = ("--disable","plugins","-c","features.plugin_discovery_prefetch=false")
 
 
 def codex_executable():
@@ -35,7 +38,7 @@ def codex_executable():
 
 
 def models():
-    result=subprocess.run([str(codex_executable()),"debug","models"],cwd=HOME,
+    result=subprocess.run([str(codex_executable()),"debug","models",*METADATA_FLAGS],cwd=HOME,
                           env=window_env(HOME),stdin=subprocess.DEVNULL,capture_output=True,
                           timeout=25,creationflags=host.NO_WINDOW)
     return json.loads(result.stdout)["models"]
