@@ -1,6 +1,6 @@
 """Codex CLI integration with temporary profiles and a local fixture server only."""
 from pathlib import Path
-import json,sys,os,shutil,uuid,threading,http.server,subprocess,hashlib
+import json,sys,os,uuid,threading,http.server,subprocess,hashlib
 import tempfile
 from unittest.mock import patch
 temp=tempfile.TemporaryDirectory(prefix="api-handoff-",ignore_cleanup_errors=True)
@@ -28,9 +28,7 @@ class Driver(http.server.BaseHTTPRequestHandler):
     emit("response.completed",response=dict(id="resp_1",status="completed",output=[]))
 server=http.server.ThreadingHTTPServer(("127.0.0.1",0),Driver)
 threading.Thread(target=server.serve_forever,daemon=True).start()
-for profile,provider in [(d.HOME,"local_test"),(n.PROFILE,n.PROVIDER)]:
- (profile/"config.toml").write_text(f'model="gpt-6-astra"\nmodel_provider="{provider}"\n[model_providers.{provider}]\nname="Detached fixture"\nbase_url="http://127.0.0.1:{server.server_port}/v1"\nwire_api="responses"\nrequest_max_retries=0\nstream_max_retries=0\n',encoding="utf8")
-with (n.PROFILE/"config.toml").open("a") as f: f.write('env_key="API_IN_CODEX_WINDOW_TOKEN"\n')
+(d.HOME/"config.toml").write_text(f'model="gpt-6-astra"\nmodel_provider="local_test"\n[model_providers.local_test]\nname="Detached fixture"\nbase_url="http://127.0.0.1:{server.server_port}/v1"\nwire_api="responses"\nrequest_max_retries=0\nstream_max_retries=0\n',encoding="utf8")
 def run(home,prompt,sid=None):
     env={k:v for k,v in os.environ.items() if not k.startswith(("CODEX_","OPENAI_","API_IN_CODEX")) and "TOKEN" not in k and "SECRET" not in k and "API_KEY" not in k}
     env.update(CODEX_HOME=str(home),CODEX_SQLITE_HOME=str(home),LOCALAPPDATA=str(home),CODEX_DISABLE_AUTO_UPDATE="1")
@@ -60,7 +58,11 @@ try:
  old=sha(d.HOME,sid)
  print("original turns",count(d.HOME,sid))
  assert any(r["id"]==sid and r["match"]=="subfolder" for r in projects.chats(n.PROFILE,project))
+ assert not (n.PROFILE/"config.toml").exists()
  api=h.transfer(project,"Codex",sid)
+ assert n.MARKER in (n.PROFILE/"config.toml").read_text("utf-8")
+ n.configure(n.PROFILE,server,n.model_catalog())
+ print("First Continue created an isolated profile and model catalog")
  aid=api['id']
  print("API inherited",count(n.PROFILE,aid), "list",len(projects.chats(n.PROFILE,project)))
  with h.Client(n.PROFILE) as c:

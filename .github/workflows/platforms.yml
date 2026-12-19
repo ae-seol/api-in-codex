@@ -11,14 +11,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        include:
+          - os: macos-15
+            suite: keychain
+          - os: macos-15
+            suite: desktop
+          - os: macos-15
+            suite: cli
+          - os: ubuntu-24.04
+            suite: cli
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - name: Create an empty user and install Codex CLI
@@ -53,7 +61,7 @@ jobs:
           python -I -B -X utf8 "$plugin/api_in_codex.py" status | grep -F "key required"
           test ! -e "$CODEX_HOME/auth.json"
       - name: Check the official signed Mac app and a visible project window
-        if: runner.os == 'macOS' && !cancelled() && env.TEST_PLUGIN != ''
+        if: matrix.suite == 'desktop'
         timeout-minutes: 5
         shell: bash
         run: |
@@ -71,7 +79,7 @@ jobs:
           echo "::notice::Window measurement tool ready"
           python -u -I -B -X utf8 checks/macos_hosted.py window
       - name: Create a temporary Keychain on the hosted Mac
-        if: runner.os == 'macOS' && !cancelled() && env.TEST_PLUGIN != ''
+        if: matrix.suite == 'keychain'
         timeout-minutes: 1
         shell: bash
         run: |
@@ -85,17 +93,17 @@ jobs:
           security default-keychain -d user -s "$chain"
           echo "::notice::Disposable keychain is available"
       - name: Save encrypted synthetic data using Security.framework
-        if: runner.os == 'macOS' && !cancelled() && env.TEST_PLUGIN != ''
+        if: matrix.suite == 'keychain'
         timeout-minutes: 2
         shell: bash
         run: python -u -I -B -X utf8 checks/macos_hosted.py store
       - name: Decrypt in another process and remove the synthetic credential
-        if: runner.os == 'macOS' && !cancelled() && env.TEST_PLUGIN != ''
+        if: matrix.suite == 'keychain'
         timeout-minutes: 1
         shell: bash
         run: python -u -I -B -X utf8 checks/macos_hosted.py read
       - name: Run isolated tests and platform simulations
-        if: ${{ !cancelled() }}
+        if: matrix.suite == 'cli'
         shell: bash
         run: |
           set -euo pipefail
@@ -103,11 +111,11 @@ jobs:
             python -I -B -X utf8 "checks/$check.py" -v
           done
       - name: Verify model selection and API profile resume with loopback responses
-        if: ${{ !cancelled() }}
+        if: matrix.suite == 'cli'
         shell: bash
         run: python -I -B -X utf8 checks/picker_cli.py
       - name: Exercise local forks, opt-out, empty chats and duplicate returns
-        if: ${{ !cancelled() }}
+        if: matrix.suite == 'cli'
         shell: bash
         run: python -I -B -X utf8 checks/roundtrip.py
       - name: Remove the plugin from the disposable profile

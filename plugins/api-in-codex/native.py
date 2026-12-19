@@ -33,15 +33,7 @@ def installed_app():
         raise L.PluginError("A signed Codex desktop app is required in Applications.")
     if not host.WINDOWS:
         raise L.PluginError("Use the desktop launcher on Windows or macOS.")
-    ps=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
-    query=("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
-           "$p=Get-AppxPackage -Name OpenAI.Codex | Where-Object { $_.PublisherId -eq '2p2nqsd0c76g0' } "
-           "| Sort-Object Version -Descending | Select-Object -First 1; "
-           "if($p){Join-Path $p.InstallLocation 'app\\ChatGPT.exe'}")
-    proc=subprocess.run([str(ps),"-NoProfile","-NonInteractive","-Command",query],stdin=subprocess.DEVNULL,
-                        capture_output=True,creationflags=host.NO_WINDOW,timeout=20)
-    path=Path(proc.stdout.decode("utf-8-sig").strip())
-    if proc.returncode or not path.is_absolute() or not path.is_file() or path.name!="ChatGPT.exe":
+    if not host.windows_app():
         raise L.PluginError("Windows Codex desktop app not found.")
     alias=Path(os.environ["LOCALAPPDATA"])/"Microsoft/WindowsApps/chatgpt-desktop.exe"
     if not alias.is_file():
@@ -51,11 +43,17 @@ def installed_app():
 
 def model_catalog():
     # Source only real, listed API models from the regular Codex catalog.
-    rows=[r for r in d.models() if r.get("visibility")=="list" and r.get("supported_in_api") is True
+    catalog=d.models()
+    if not any(r.get("slug")==d.MODEL for r in catalog):
+        # A fresh standalone CLI may ship an older catalog than the installed app.
+        bundled=host.desktop_cli()
+        if bundled and not bundled.samefile(d.codex_executable()):
+            catalog=d.models(bundled)
+    rows=[r for r in catalog if r.get("visibility")=="list" and r.get("supported_in_api") is True
           and re.fullmatch(r"gpt-[a-z0-9.-]+",r.get("slug",""))
           and not r["slug"].endswith(("-api-fast","-api-ultrafast"))]
     if not rows or d.MODEL not in {m["slug"] for m in rows}:
-        raise L.PluginError("Astra 6.3 is missing from your current Codex catalog.")
+        raise L.PluginError("Astra 6.3 is missing from the model catalog. Update the Codex app and CLI.")
     return rows
 
 

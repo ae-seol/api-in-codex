@@ -10,6 +10,28 @@ import sys
 from unittest.mock import patch
 
 
+def check_keychain(api):
+    """Only exercise the disposable keychain created by this hosted job."""
+    ref=ct.c_void_p()
+    status=ct.c_uint32()
+    buf=ct.create_string_buffer(4096)
+    size=ct.c_uint32(len(buf))
+    assert api.SecKeychainCopyDefault(ct.byref(ref))==0 and ref
+    assert api.SecKeychainGetPath(ref,ct.byref(size),buf)==0
+    assert (Path.home()/"test.keychain-db").samefile(os.fsdecode(buf.value))
+    assert api.SecKeychainGetStatus(ref,ct.byref(status))==0
+    print(f"::notice::Temporary default keychain status {status.value}")
+    # The fixture has no real credentials and lives only in this VM.
+    if not (status.value & 1):
+        assert api.SecKeychainUnlock(ref,7,b"fixture",True)==0
+        assert api.SecKeychainGetStatus(ref,ct.byref(status))==0 and status.value & 1
+        print("::notice::Unlocked the temporary default keychain")
+    signer=subprocess.run(["/usr/bin/codesign","-dv","--verbose=4",str(Path(sys.executable).resolve())],
+                          capture_output=True,text=True)
+    team=next((line for line in signer.stderr.splitlines() if line.startswith("TeamIdentifier=")),"unsigned")
+    print("::notice::Test Python signing identity · "+team)
+
+
 def main(action):
     if (sys.platform!="darwin" or os.getenv("RUNNER_ENVIRONMENT")!="github-hosted"
             or os.getenv("GITHUB_ACTIONS")!="true" or not Path.home().name.startswith("aic-ci-")):
@@ -28,6 +50,7 @@ def main(action):
         allowed.argtypes=[ct.c_ubyte]
         allowed.restype=ct.c_int32
         assert allowed(0)==0
+        check_keychain(keybox._security())
         print("::notice::Security.framework ready for "+action)
     if action=="store":
         assert not L.state()["ready"]

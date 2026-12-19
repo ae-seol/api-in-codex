@@ -142,8 +142,10 @@ def _keychain_key(create):
     service,account=b"API in Codex",b"local.wrap.v1"
     selector=(None,len(service),service,len(account),account)
     size,raw=ct.c_uint32(),ct.c_void_p()
+    operation="read from"
     status=api.SecKeychainFindGenericPassword(*selector,ct.byref(size),ct.byref(raw),None)
     if status==_ITEM_NOT_FOUND and create:
+        operation="write to"
         candidate=ct.create_string_buffer(secrets.token_bytes(32),32)
         try:
             status=api.SecKeychainAddGenericPassword(*selector,32,candidate,None)
@@ -155,7 +157,7 @@ def _keychain_key(create):
     if status==_ITEM_NOT_FOUND:
         raise L.PluginError("The API in Codex wrapping key is missing from macOS Keychain.")
     if status:
-        raise L.PluginError(f"Cannot access macOS Keychain (OSStatus {status}). Check that it is unlocked.")
+        raise L.PluginError(f"Cannot {operation} macOS Keychain (OSStatus {status}). Unlock it and check access for Python.")
     try:
         if not raw or size.value!=32:
             raise L.PluginError("Invalid API in Codex wrapping key in macOS Keychain.")

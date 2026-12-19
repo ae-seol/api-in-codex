@@ -109,6 +109,39 @@ class Tests(unittest.TestCase):
         with patch.object(d,"models",return_value=rows):
             self.assertEqual([m["slug"] for m in n.model_catalog()],[d.MODEL,"gpt-other"])
 
+    def test_missing_model_in_older_cli_uses_verified_desktop_catalog(self):
+        cli=self.home/"standalone"
+        app_cli=self.home/"bundled"
+        cli.touch()
+        app_cli.touch()
+        with patch.object(d,"codex_executable",return_value=cli),\
+                patch.object(n.host,"desktop_cli",return_value=app_cli),\
+                patch.object(d,"models",side_effect=[[dict(self.model,slug="gpt-old")],[self.model]]) as read:
+            self.assertEqual(n.model_catalog(),[self.model])
+            read.assert_called_with(app_cli)
+        with patch.object(d,"models",return_value=[dict(self.model,supported_in_api=False)]),\
+                patch.object(n.host,"desktop_cli",side_effect=AssertionError("unsupported model")):
+            with self.assertRaises(L.PluginError):
+                n.model_catalog()
+
+    def test_only_api_profile_can_add_a_folder(self):
+        app=projects.ProjectClient(d.HOME)
+        project=self.home/"project"
+        project.mkdir()
+        with patch.object(app,"list",return_value=[]),patch.object(app,"call") as request:
+            self.assertIsNone(projects.project_id(app,project))
+            request.assert_not_called()
+        with self.assertRaises(L.PluginError):
+            app.call("project/create",{})
+        record=dict(id="original",roots=[dict(path=str(project/".."/"project"))])
+        with patch.object(app,"list",return_value=[record]):
+            self.assertEqual(projects.project_id(app,project),"original")
+        app=projects.ProjectClient(n.PROFILE)
+        wrong=dict(id="api",roots=[dict(path=str(self.home))])
+        with patch.object(app,"list",return_value=[]),patch.object(app,"call",return_value={"project":wrong}):
+            with self.assertRaises(L.PluginError):
+                projects.project_id(app,project)
+
     def test_per_request_selection(self):
         q=dict(model="gpt-test",input=[],stream=True,reasoning={"effort":"medium"},service_tier="fast")
         p=d.inference_params(q,False,{"gpt-test"})

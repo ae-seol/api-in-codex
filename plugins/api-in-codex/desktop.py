@@ -37,8 +37,8 @@ def codex_executable():
     raise L.PluginError("Install the Codex CLI on this host.")
 
 
-def models():
-    result=subprocess.run([str(codex_executable()),"debug","models",*METADATA_FLAGS],cwd=HOME,
+def models(cli=None):
+    result=subprocess.run([str(cli or codex_executable()),"debug","models",*METADATA_FLAGS],cwd=HOME,
                           env=window_env(HOME),stdin=subprocess.DEVNULL,capture_output=True,
                           timeout=25,creationflags=host.NO_WINDOW)
     return json.loads(result.stdout)["models"]

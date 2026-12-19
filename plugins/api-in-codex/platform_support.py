@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 import stat
 from pathlib import Path
 import subprocess
@@ -57,6 +58,25 @@ def bundled_cli(bundle):
     return (resources/"codex-cli/CodexCLI.app/Contents/MacOS/codex",resources/"codex")
 
 
+@lru_cache(maxsize=1)
+def windows_app():
+    """Registered official package. Its CLI works even if the app alias is disabled."""
+    ps=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
+    query=("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+           "$p=Get-AppxPackage -Name OpenAI.Codex | Where-Object { $_.PublisherId -eq '2p2nqsd0c76g0' } "
+           "| Sort-Object Version -Descending | Select-Object -First 1; "
+           "if($p){Join-Path $p.InstallLocation 'app\\ChatGPT.exe'}")
+    try:
+        result=subprocess.run([str(ps),"-NoProfile","-NonInteractive","-Command",query],
+                              stdin=subprocess.DEVNULL,capture_output=True,creationflags=NO_WINDOW,timeout=20)
+        path=Path(result.stdout.decode("utf-8-sig").strip())
+        if not result.returncode and path.is_absolute() and path.name=="ChatGPT.exe" and path.is_file():
+            return path
+    except (OSError,ValueError,subprocess.TimeoutExpired):
+        pass
+    return None
+
+
 def mac_executable(bundle):
     """Apply the same bundle checks to the GUI and its fallback CLI."""
     import plistlib
@@ -83,6 +103,22 @@ def mac_executable(bundle):
         return None
 
 
+def desktop_cli():
+    if WINDOWS:
+        app=windows_app()
+        if app:
+            cli=app.parent/"resources/codex.exe"
+            if cli.is_file() and cli.resolve().is_relative_to(app.parent.resolve()):
+                return cli
+    if MAC:
+        for bundle in mac_bundles():
+            if mac_executable(bundle):
+                for cli in bundled_cli(bundle):
+                    if cli.is_file() and cli.resolve().is_relative_to(bundle/"Contents") and os.access(cli,os.X_OK):
+                        return cli
+    return None
+
+
 def codex_path(*exclude):
     """Use the same CLI lookup for installation and later headless runs."""
     excluded=[Path(p).resolve() for p in exclude]
@@ -103,13 +139,8 @@ def codex_path(*exclude):
     for p in candidates:
         if usable(p):
             return p
-    if MAC:
-        for bundle in mac_bundles():
-            if mac_executable(bundle):
-                for cli in bundled_cli(bundle):
-                    if usable(cli) and cli.resolve().is_relative_to(bundle/"Contents"):
-                        return cli
-    return None
+    cli=desktop_cli()
+    return cli if cli and usable(cli) else None
 
 
 def lock_file(handle):
