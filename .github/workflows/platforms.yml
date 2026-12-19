@@ -85,7 +85,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          chain="$HOME/test.keychain-db"
+          mkdir -p "$HOME/Library/Keychains"
+          chain="$HOME/Library/Keychains/test.keychain-db"
           security create-keychain -p fixture "$chain"
           security set-keychain-settings -lut 600 "$chain"
           security unlock-keychain -p fixture "$chain"

@@ -12,20 +12,25 @@ from unittest.mock import patch
 
 def check_keychain(api):
     """Only exercise the disposable keychain created by this hosted job."""
-    ref=ct.c_void_p()
+    path=Path.home()/"Library/Keychains/test.keychain-db"
+    def check(label,code):
+        if code:
+            raise RuntimeError(f"{label} returned OSStatus {code}")
+    ref,opened=ct.c_void_p(),ct.c_void_p()
     status=ct.c_uint32()
     buf=ct.create_string_buffer(4096)
     size=ct.c_uint32(len(buf))
-    assert api.SecKeychainCopyDefault(ct.byref(ref))==0 and ref
-    assert api.SecKeychainGetPath(ref,ct.byref(size),buf)==0
-    assert (Path.home()/"test.keychain-db").samefile(os.fsdecode(buf.value))
-    assert api.SecKeychainGetStatus(ref,ct.byref(status))==0
+    # Launch agents can start without a default login keychain. Configure the test
+    # chain inside this process and confirm its identity before touching any item.
+    check("Open",api.SecKeychainOpen(os.fsencode(path),ct.byref(opened)))
+    check("Unlock",api.SecKeychainUnlock(opened,7,b"fixture",True))
+    check("SetDefault",api.SecKeychainSetDefault(opened))
+    check("CopyDefault",api.SecKeychainCopyDefault(ct.byref(ref)))
+    check("GetPath",api.SecKeychainGetPath(ref,ct.byref(size),buf))
+    assert path.samefile(os.fsdecode(buf.value))
+    check("GetStatus",api.SecKeychainGetStatus(ref,ct.byref(status)))
+    assert status.value & 1
     print(f"::notice::Temporary default keychain status {status.value}")
-    # The fixture has no real credentials and lives only in this VM.
-    if not (status.value & 1):
-        assert api.SecKeychainUnlock(ref,7,b"fixture",True)==0
-        assert api.SecKeychainGetStatus(ref,ct.byref(status))==0 and status.value & 1
-        print("::notice::Unlocked the temporary default keychain")
     signer=subprocess.run(["/usr/bin/codesign","-dv","--verbose=4",str(Path(sys.executable).resolve())],
                           capture_output=True,text=True)
     team=next((line for line in signer.stderr.splitlines() if line.startswith("TeamIdentifier=")),"unsigned")
@@ -131,6 +136,6 @@ if __name__=="__main__":
     except Exception as exc:
         import traceback
         line=traceback.extract_tb(exc.__traceback__)[-1]
-        detail=str(exc) if type(exc).__name__=="PluginError" else type(exc).__name__
+        detail=str(exc) if type(exc).__name__=="PluginError" or "returned OSStatus" in str(exc) else type(exc).__name__
         print(f"::error::{Path(line.filename).name} at {line.lineno} · {detail}")
         raise
