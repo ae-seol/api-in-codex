@@ -1,13 +1,13 @@
 {
   "name": "api-in-codex",
-  "version": "0.14.2",
-  "description": "Start an API chat or relay text through a paired computer.",
+  "version": "0.15.0",
+  "description": "Chat through your project API and use tools on a paired computer.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",
   "interface": {
     "displayName": "API in Codex",
     "shortDescription": "Local and remote API chats",
-    "longDescription": "Open a local API desktop or a separate Remote window. Choose a paired chat for a server API session. Approve encrypted key copies individually.",
+    "longDescription": "Use a local API chat with optional tools on a paired computer, or relay text to a server API session. Review remote commands before sending.",
     "category": "Developer Tools",
     "composerIcon": "./assets/app.svg",
     "logo": "./assets/app.svg",

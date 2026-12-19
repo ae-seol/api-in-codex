@@ -1,8 +1,8 @@
 # API in Codex
 
-Start a new project API chat in a separate desktop profile, or relay text to a server API session on a computer you already control through Codex Remote.
+Start a project API chat in a separate desktop profile. Use tools on an existing Codex Remote computer from Windows, or relay text to a server API session.
 
-**Version 0.14.2** · [한국어 사용법](README.ko.md) · [Download](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip)
+**Version 0.15.0** · [한국어 사용법](README.ko.md) · [Download](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip)
 
 ## Run locally
 
@@ -25,7 +25,28 @@ The plugin adds speed choices to the isolated model list because the native spee
 
 **Settings** shows the last API response for the entire local profile. `@API in Codex status` distinguishes `requestedTier` from `serviceTier` on the response. The API can serve [Fast requests](https://developers.openai.com/api/docs/guides/fast-mode) at Standard speed. Missing response metadata displays as unknown. The app can keep the last model for later chats.
 
-## Set up a paired computer
+## Use local API chat with paired tools
+
+On Windows, **Local API** is preselected for a paired project when a local key is available. The Project API profile handles the conversation, images, compaction, model choice and final response. Tool requests go to one existing Remote chat. The ordinary Codex model there invokes the installed helper and returns its output. These turns can count toward ordinary Codex usage. Only the controller needs a project API key.
+
+![Local API and remote tools](docs/linked.png)
+
+1. In a local chat choose `@API in Codex → Change`, select a paired project, then **Use project → Local API**.
+2. Under **Send tools via**, select a chat in the exact working directory. Give it a unique title across your devices. If the host needs the plugin or an update to 0.15.0 or later, select **Install tools**, review and send the installation draft on the host, then reopen Settings.
+3. Select **Run**. The plugin adds a local project pointing to the paired folder and opens a new API chat. Review any folder trust prompt in the desktop app. Codex loads project settings only for trusted folders. Reopen previous local API chats under that project in the sidebar.
+4. Ask which operating system and working folder the paired computer uses. Keep the dedicated Remote window available while a tool runs. The local conversation resumes after the output arrives.
+
+**Auto-send read-only checks** covers system info, directory listings, short text reads, `pwd` and Python version checks. With this off, or for any other executable and arguments, review the tool draft in the Remote window and press **Send** yourself. Respond to permission prompts there. If a reply times out, inspect the actual task before retrying. Closing the local chat may leave a submitted command running.
+
+The linked folder in `~/.api-in-codex/linked` holds instructions and [project-scoped MCP settings](https://learn.chatgpt.com/docs/config-file/config-reference). No repository files or remote history are copied. Only the linked folder disables local shell tools. Selected tool inputs and outputs remain in the receiving chat. The local project API sees the returned output. Keep private information and credentials out of tool requests. No SSH, new pairing, listening port on the host or always-on service is needed.
+
+This experimental controller uses official paired chat links and a small Windows UI Automation adapter. It checks the dedicated Remote window, title, exact draft and result marker. It never types, captures the screen, uses the clipboard or approves permissions. The receiving helper checks the current user message, conversation, folder, expiry and single use. A checksum detects damaged copies. It does not authenticate the sender. Only one job runs at a time. Keep results short. File reads accept regular UTF-8 files. Switching chats or a truncated reply can interrupt collection.
+
+## Use a server API key
+
+The older server API workflow remains under **New chat** and **Existing chat**. The following key setup applies to those two tabs.
+
+### Set up a paired computer
 
 Use [Codex Remote](https://learn.chatgpt.com/docs/remote-connections) and the host's existing sign-in. Install on each receiving computer. Skip enrollment on devices that already have a key.
 
@@ -52,7 +73,7 @@ Only approve your own computers. Each copy can incur charges and authorize furth
 
 Transfers use [libsodium](https://www.nuget.org/packages/libsodium/1.0.22) on x64 or ARM64, with package and binary hash checks on first use. The invitation flow uses a sealed box and an explicitly checked recipient fingerprint. The receiving plugin checks the setup thread, the host identifier where exposed, expiration and one-time use. Windows uses DPAPI. Linux and macOS use a local encrypted database and a separate user-only wrapping file in `~/.config/api-in-codex`. The same OS user and administrators have access.
 
-## Work remotely
+### Work in a server API session
 
 In a local chat open `@API in Codex` and choose **Change**. Select a saved Remote project and check the device label and path. To select an indexed conversation directly, paste a plain **Copy chat link** into the search field. A plugin command executed on another computer runs on that computer. No global clipboard monitor or prompt hook is used.
 
@@ -100,6 +121,8 @@ On Windows, return on close is checked by default for a branch from Codex to API
 | `@API in Codex remote reset` | Fresh context for the next task, keeping older history |
 
 ## Platforms and checks
+
+Run `python -I -B -X utf8 checks/paired.py` and `python -I -B -X utf8 checks/paired_cli.py` to test the tool protocol, the active message and the linked project with temporary data. Neither contacts a real paired computer.
 
 - Windows uses the registered `chatgpt-desktop.exe` alias and Python 3.11+. `.\Install.cmd --no-open` installs quietly, `--verify` verifies and `--remove` unregisters the plugin. `--server-key` prompts privately in a terminal.
 - Linux servers need Python 3.10+ and a full CLI with `bwrap` for sandboxed tools. Use `python3 -I -B install.py install-quiet` and `python3 -I -B install.py verify`. The same entry point accepts `server-key` and `remove`. An invocation-specific `API_IN_CODEX_SERVER_KEY` takes precedence over local storage. The server needs no GUI.

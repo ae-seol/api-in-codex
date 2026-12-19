@@ -40,13 +40,15 @@ internal sealed partial class Settings {
         Button("RequestCode").Click+=(s,e)=>RemoteAction("prepare");
         Button("ApproveKey").Click+=(s,e)=>RemoteAction("approve");
         Button("RemoteOpen").Click+=(s,e)=>RemoteAction("open");
-        Button("RemoteRun").Click+=(s,e)=>RemoteAction(Existing()?"run":"new");
+        Button("RemoteRun").Click+=(s,e)=>RemoteAction(Linked()?"linked":Existing()?"run":"new");
         Button("RemoteSetup").Click+=(s,e)=>RemoteAction("setup");
+        Button("InstallTools").Click+=(s,e)=>RemoteAction("setup");
         Button("RemoteRefresh").Click+=(s,e)=>RefreshRemote(null);
         Button("PrepareDevice").Click+=(s,e)=>RemoteAction(invitations.Items.Count>0?"register":
             verifiedFingerprint!=null?"approve":"offer");
         Button("CheckDevice").Click+=(s,e)=>CheckDevice();
         Find<RadioButton>("Fresh").Checked+=(s,e)=>{remoteLink.Clear();RemoteControls();};
+        Find<RadioButton>("Linked").Checked+=(s,e)=>{remoteLink.Clear();RemoteControls();};
         Find<RadioButton>("Existing").Checked+=(s,e)=>RemoteControls();
         Find<RadioButton>("Fast").Checked+=(s,e)=>RemoteControls();
         Find<RadioButton>("Standard").Checked+=(s,e)=>RemoteControls();
@@ -65,6 +67,7 @@ internal sealed partial class Settings {
     }
 
     bool Existing() {return Find<RadioButton>("Existing").IsChecked==true;}
+    bool Linked() {return Find<RadioButton>("Linked").IsChecked==true;}
 
     void ShowRemote(Row row,string desired=null) {
         remote=row;
@@ -72,10 +75,10 @@ internal sealed partial class Settings {
         secret.Clear();
         remoteChats.Items.Clear();
         remoteLink.Clear();
-        Find<RadioButton>(desired==null?"Fresh":"Existing").IsChecked=true;
+        Find<RadioButton>(desired!=null?"Existing":ready?"Linked":"Fresh").IsChecked=true;
+        Find<CheckBox>("AutoRead").IsChecked=true;
         Find<RadioButton>("Standard").IsChecked=true;
         Button("Browse").Content="Change";
-        Label("Subtitle").Text="Remote  ·  Text relay";
         Label("Folder").Text=Text(row,"name");
         Label("PathLabel").Text="Device "+Text(row,"device")+"  ·  "+Text(row,"path");
         Label("PathLabel").ToolTip=Text(row,"path");
@@ -152,12 +155,17 @@ internal sealed partial class Settings {
 
     void RemoteControls() {
         if(remote==null)return;
-        bool existing=Existing(),link=existing && remoteLink.Text.Trim().Length>0;
+        bool existing=Existing(),linked=Linked(),link=existing && remoteLink.Text.Trim().Length>0;
         bool selected=remoteChats.SelectedItem!=null;
         bool available=!choosingBusy && !sharing;
         Label("LinkHint").Visibility=link?Visibility.Hidden:Visibility.Visible;
         Find<Border>("PasteLink").Visibility=existing && !sharing?Visibility.Visible:Visibility.Collapsed;
-        Label("RemoteLabel").Text=existing?"Chat":"Send request via";
+        Label("Subtitle").Text=linked?"Local API  ·  Remote tools":"Remote  ·  Text relay";
+        Label("RemoteLabel").Text=linked?"Send tools via":existing?"Chat":"Send request via";
+        Find<RadioButton>("Linked").IsEnabled=available && ready;
+        Find<CheckBox>("AutoRead").Visibility=linked && !sharing?Visibility.Visible:Visibility.Collapsed;
+        Find<CheckBox>("AutoRead").IsEnabled=available;
+        Find<DockPanel>("RemoteSpeed").Visibility=!linked && !sharing?Visibility.Visible:Visibility.Collapsed;
         remoteChats.IsEnabled=available && !link;
         remoteLink.IsEnabled=Button("RemoteRefresh").IsEnabled=available;
         Button("Browse").IsEnabled=!choosingBusy;
@@ -171,6 +179,9 @@ internal sealed partial class Settings {
         Button("RemoteRun").IsEnabled=available && ((selected && !link) || pairedLink);
         Button("RemoteRun").Content=existing?"Run here  ↗":"Run  ↗";
         Button("RemoteSetup").IsEnabled=!choosingBusy && !checking && sharing && selected && !link;
+        Button("InstallTools").Visibility=linked && !sharing?Visibility.Visible:Visibility.Collapsed;
+        Button("InstallTools").IsEnabled=linked && available && selected;
+        Button("DeviceSetup").Visibility=linked?Visibility.Collapsed:Visibility.Visible;
         Button("DeviceSetup").IsEnabled=!choosingBusy && !link;
         bool manual=!choosingBusy && !checking && sharing && ready && selected && !link;
         deviceReply.IsEnabled=Button("RequestCode").IsEnabled=Find<CheckBox>("VerifyCopy").IsEnabled=
@@ -181,6 +192,7 @@ internal sealed partial class Settings {
         Label("RemoteInfo").Text=sharing?"Confirm that this is your device.":
             link?"Open resumes this chat. Run here needs a full link from this device.":
             !selected?"Start a chat in this project in Codex, then refresh. You can also paste a link under Existing chat.":
+            linked?"Chat on this PC. Tool requests and results appear in this remote chat. Review commands there before Send.":
             existing?"Run here prepares an API draft. Add a task and send it. Open resumes the chat as it is.":
             "Send the draft here, then follow the link to your new API chat.";
         bool pending=invitations.Items.Count>0,matched=verifiedFingerprint!=null && waitingChat==SelectedRemoteId();
@@ -234,11 +246,15 @@ internal sealed partial class Settings {
             if(device==null || checking || !sharing)return;
             id=null;link="";
         } else if(id==null && link.Length==0 || intent!="open" && intent!="run" && link.Length>0)return;
-        var request=new {action="remote-open",@ref=Text(remote,"ref"),id=id,intent=intent,link=link,
+        object request=new {action="remote-open",@ref=Text(remote,"ref"),id=id,intent=intent,link=link,
             speed=intent=="run"||intent=="new"?(Find<RadioButton>("Fast").IsChecked==true?"fast":"standard"):null,
             invitation=intent=="register"?Text((Row)device.Tag,"ref"):null,
             reply=intent=="approve"?deviceReply.Text.Trim():null,check=Find<CheckBox>("VerifyCopy").IsChecked==true,
             activate=Find<CheckBox>("StartCopy").IsChecked==true,separate=true};
+        if(intent=="linked"){
+            if(!Linked() || !ready || sharing || link.Length>0 || id==null)return;
+            request=new {action="linked-project",@ref=Text(remote,"ref"),id=id,automatic=Find<CheckBox>("AutoRead").IsChecked==true};
+        }
         choosingBusy=true;RemoteControls();Notice("Opening…");
         try {
             Row result=await Task.Run(()=>Exchange(request));

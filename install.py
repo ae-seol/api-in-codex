@@ -25,7 +25,7 @@ PLUGIN = ".codex-plugin/plugin.json"
 FILES = (PLUGIN, "api_in_codex.py", "ledger.py", "openai_api.py", "platform_support.py",
          "updater.py", "assets/app.svg", "desktop.py", "native.py", "projects.py", "handoff.py",
          "remote.py", "server_run.py", "device_keys.py", "keybox.py", "enrollment.py",
-         "mac_settings.py", "visible.py",
+         "mac_settings.py", "visible.py", "tool_jobs.py", "bridge.py", "paired_tools.py",
          "skills/api-in-codex/SKILL.md", "skills/api-in-codex/agents/openai.yaml",
          "skills/api-in-codex-setup/SKILL.md", "skills/api-in-codex-setup/agents/openai.yaml")
 if host.WINDOWS:
@@ -138,7 +138,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.14.2":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.15.0":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint

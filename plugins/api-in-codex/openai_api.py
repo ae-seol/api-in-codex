@@ -108,7 +108,7 @@ class Client:
             conn.request("POST",path,body=body,headers={
                 "Authorization":"Bearer "+self._key, "Content-Type":"application/json",
                 "Accept":"application/json" if compact else "text/event-stream",
-                "User-Agent":"APIinCodex/0.14.2"})
+                "User-Agent":"APIinCodex/0.15.0"})
             res=conn.getresponse()
             if res.status!=200:
                 try:

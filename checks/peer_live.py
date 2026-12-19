@@ -19,12 +19,12 @@ def main():
         raise SystemExit("Run in a paired chat with --paid and a ten-digit hex label.")
     label=sys.argv[2]
     home=Path(os.getenv("CODEX_HOME") or Path.home()/".codex").resolve()
-    base=home/"plugins/cache/api-in-codex-local/api-in-codex/0.14.2"
+    base=home/"plugins/cache/api-in-codex-local/api-in-codex/0.15.0"
     source=Path(__file__).resolve().parents[1]/"plugins/api-in-codex"
     if (not base.is_dir() or base.resolve()!=base or
             not all((base/f.name).read_bytes()==f.read_bytes() for f in source.glob("*.py")
                     if f.name!="model_catalog.py")):
-        raise SystemExit("Verify the installed 0.14.2 plugin first.")
+        raise SystemExit("Verify the installed 0.15.0 plugin first.")
     sys.path.insert(0,str(base))
     import desktop as d
     import enrollment as e

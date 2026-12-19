@@ -50,11 +50,13 @@ internal static class Host {
                 throw new Exception("Use Install.cmd for setup or @API in Codex inside Codex.");
             string action=args[0];
             if(action=="read-window")return RemoteReader.Read();
+            if(action=="tool-window")return ToolWindow.Run();
             bool setup=action=="install" || action=="install-quiet" || action=="install-receiver" || action=="install-shortcut";
             bool maintenance=setup || action=="verify" || action=="remove" || action=="server-key";
             if(!maintenance && action!="run" && action!="chats" && action!="diagnose" && action!="update" && action!="setup"
                 && action!="status" && action!="receipts" && action!="window" && action!="hook"
                 && action!="remote-status" && action!="remote-new" && action!="remote-run"
+                && action!="remote-tool" && action!="paired-tools" && action!="paired-status"
                 && action!="remote-new-standard" && action!="remote-new-fast"
                 && action!="remote-on-standard" && action!="remote-on-fast"
                 && action!="remote-edit" && action!="remote-reset" && action!="remote-on"
