@@ -147,7 +147,6 @@
       <StackPanel Name="RemotePanel" Visibility="Collapsed">
         <Border Background="#F0F0F0" CornerRadius="9" Margin="0,15,0,11" Padding="3">
           <UniformGrid Rows="1">
-            <RadioButton Name="Linked" Content="Local API" GroupName="Destination"/>
             <RadioButton Name="Fresh" IsChecked="True" Content="New chat" GroupName="Destination"/>
             <RadioButton Name="Existing" Content="Existing chat" GroupName="Destination"/>
           </UniformGrid>
@@ -165,8 +164,6 @@
           </Grid>
         </Border>
         <TextBlock Name="RemoteInfo" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="1,9,1,15"/>
-        <CheckBox Name="AutoRead" Visibility="Collapsed" IsChecked="True" Margin="1,0,0,14"
-                  Content="Auto-send read-only checks" ToolTip="Uses Send in the separate Remote window. Review all other commands there."/>
         <DockPanel Name="RemoteSpeed" Margin="0,0,0,14">
           <Border DockPanel.Dock="Right" Background="#F0F0F0" CornerRadius="9" Padding="3" Width="203">
             <UniformGrid Rows="1">
@@ -183,8 +180,6 @@
           <Button Name="RemoteOpen" DockPanel.Dock="Right" Content="Open" Visibility="Collapsed" Margin="9,0,0,0" Width="104" Height="41" ToolTip="Open this conversation without a new draft."/>
           <Button Name="RemoteRun" Content="Run  ↗" Background="#111111" BorderBrush="#111111" Foreground="White" FontSize="14" Height="41"/>
         </DockPanel>
-        <Button Name="InstallTools" Content="Install tools  ↗" Visibility="Collapsed" Margin="0,10,0,0" HorizontalAlignment="Left" FontSize="12" Height="30"
-                ToolTip="Install or update the helper in this remote chat. Press Send once. No key transfer."/>
         <Button Name="DeviceSetup" Content="Device setup  ⌄" Margin="0,10,0,0" HorizontalAlignment="Left" FontSize="12" Height="30"/>
         <StackPanel Name="SetupPanel" Visibility="Collapsed" Margin="0,12,0,0">
           <TextBlock Name="SetupText" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="1,0,0,9"/>

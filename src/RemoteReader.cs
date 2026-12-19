@@ -15,7 +15,7 @@ internal static class RemoteReader {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
     static extern int GetPackageFamilyName(IntPtr process,ref uint length,StringBuilder value);
 
-    internal static AutomationElement Window() {
+    static AutomationElement Window() {
         string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string path=Path.Combine(home,@".api-in-codex\remote\desktop");
         if(!Directory.Exists(path))return null;
@@ -50,7 +50,7 @@ internal static class RemoteReader {
         return null;
     }
 
-    internal static IEnumerable<string> Texts(AutomationElement doc) {
+    static IEnumerable<string> Texts(AutomationElement doc) {
         var condition=new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text);
         var texts=doc.FindAll(TreeScope.Descendants,condition);
         for(int i=Math.Max(0,texts.Count-320);i<texts.Count;i++){

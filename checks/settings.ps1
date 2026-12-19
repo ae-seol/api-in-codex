@@ -19,9 +19,6 @@ out={"read":dict(ready=True,revision=3,speedNotice="Last API response · gpt-6.3
      "device-setup":dict(invitations=[dict(ref="sample",fingerprint="1234-5678-ABCD-EF01")]),
      "resolve-link":dict(project=remote,id=rows[1]["id"],kind="remote"),
      "remote-open":dict(answer="Opened")}
-if data["action"]=="linked-project":
-    assert data==dict(action="linked-project",ref="project",id=rows[0]["id"],automatic=False)
-    out["linked-project"]=dict(answer="Opened on this PC")
 if data["action"]=="remote-open":
     if data["intent"]=="offer":
         assert data["id"]==rows[0]["id"] and data["speed"] is None
@@ -37,22 +34,7 @@ Push-Location -LiteralPath (Split-Path $PSScriptRoot -Parent)
 $oldLib=$env:LIB
 try {
     $env:LIB=$null
-    $jobs=@'
-import sys
-from pathlib import Path
-sys.path.insert(0,str(Path("plugins/api-in-codex").resolve()))
-import tool_jobs as j
-out=Path(sys.argv[1])/"requests.txt"
-with out.open("w",encoding="utf8") as handle:
-    for name,args in (("inspect",{"operations":[{"op":"info"},{"op":"read","path":"docs/demo.md"}]}),
-                      ("exec",{"argv":["pwd"]}),("exec",{"argv":["python3","--version"]}),
-                      ("exec",{"argv":["other","argument"]})):
-        job,kind=j.new(name,args,"example","remote-control:demo","/folder")
-        print(job["id"],j.draft(job),file=handle)
-'@
-    $jobs | python -I -B -X utf8 - $testRoot
-    if($LASTEXITCODE){throw "Tool request check failed"}
-    & $compiler /nologo /codepage:65001 /target:exe /main:PreviewEntry "/out:$output" "/lib:$framework\WPF" /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll /r:System.Xaml.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /resource:src\Settings.xaml,Settings.xaml src\Launcher.cs src\Settings.cs src\ProjectPicker.cs src\RemotePicker.cs src\RemoteReader.cs src\ToolWindow.cs src\FolderPicker.cs checks\SettingsPreview.cs
+    & $compiler /nologo /codepage:65001 /target:exe /main:PreviewEntry "/out:$output" "/lib:$framework\WPF" /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll /r:System.Xaml.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /resource:src\Settings.xaml,Settings.xaml src\Launcher.cs src\Settings.cs src\ProjectPicker.cs src\RemotePicker.cs src\RemoteReader.cs src\FolderPicker.cs checks\SettingsPreview.cs
     if($LASTEXITCODE){throw "Preview build failed"}
     & $output
     if($LASTEXITCODE){throw "Settings check failed"}

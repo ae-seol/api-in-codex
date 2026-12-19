@@ -276,6 +276,7 @@ def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False,act
         tid=parse_link(pasted,device)
     elif not tid or not any(r["id"]==tid for r in chats(ref)):
         raise L.PluginError("Select a chat from this remote project.")
+    args=[str(native.installed_app())]
     if action=="register":
         url=registration_link(device,invitation)
     elif action in ("offer","approve"):
@@ -283,14 +284,6 @@ def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False,act
         url=link(device,tid,"open")+"&"+urlencode({"prompt":draft})
     else:
         url=link(device,tid,action,speed)
-    open_url(url,separate)
-    return {"answer":"Opening the remote chat." if action=="open" else
-            "Check the draft in the remote chat, then press Send."}
-
-
-def open_url(url,separate=True):
-    """Open a plugin-built URL in the authenticated profile. Never use the Project API login."""
-    args=[str(native.installed_app())]
     env=d.window_env(d.HOME)
     if separate:
         # Only UI data has its own directory. The paired controller must use
@@ -307,3 +300,5 @@ def open_url(url,separate=True):
             raise L.PluginError("Codex could not open the requested remote chat.")
     except subprocess.TimeoutExpired:
         pass
+    return {"answer":"Opening the remote chat." if action=="open" else
+            "Check the draft in the remote chat, then press Send."}

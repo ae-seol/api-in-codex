@@ -117,7 +117,7 @@ def preferences(data):
             put(con,"key",protect(key.encode("ascii")))
         else:
             raise PluginError("Unknown settings action.")
-        con.execute("DELETE FROM kv WHERE name LIKE 'linked:%' OR name LIKE 'transfer:%' OR name LIKE 'relay:%' OR name LIKE 'remote:%' "
+        con.execute("DELETE FROM kv WHERE name LIKE 'transfer:%' OR name LIKE 'relay:%' OR name LIKE 'remote:%' "
                     "OR name LIKE 'last:%' OR name LIKE 'speed:%'")
         put(con,"key_imported",None)
         # Invalidate legacy replay and routing data when the credential changes.

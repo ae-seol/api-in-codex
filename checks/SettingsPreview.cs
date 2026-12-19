@@ -49,15 +49,6 @@ internal sealed partial class Settings {
 
     [STAThread]
     public static int PreviewMain() {
-        string[] requests=File.ReadAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"requests.txt"));
-        Check(requests.Length==4,"real tool requests");
-        for(int i=0;i<requests.Length;i++) {
-            string tag=requests[i].Substring(0,20),text=requests[i].Substring(21);
-            Check(ToolWindow.Automatic(text,tag)==(i!=3),"automatic tool "+i);
-            Check(!ToolWindow.Automatic(text+" additional message",tag),"edited draft");
-            Check(!ToolWindow.Automatic(text,tag.Substring(1)),"wrong id");
-            Check(!ToolWindow.Automatic(text.Replace("remote-tool","remote-edit"),tag),"wrong action");
-        }
         string prefix="AIC1R_"+new String('a',21),reply=prefix+new String('Z',139);
         Check(RemoteReader.Extract(prefix,new[]{"private text",reply,"other text"})==reply,"match public transaction");
         Check(RemoteReader.Extract(prefix,new[]{reply,prefix+new String('X',139)})=="","ambiguous code");
@@ -90,11 +81,6 @@ internal sealed partial class Settings {
         t.Preview("remote");
         t.Click("UseProject");
         Check(t.remote!=null && !t.Existing() && t.SelectedRemoteId()!=null,"new remote chat "+t.Label("Notice").Text);
-        Check(t.Linked() && t.Find<CheckBox>("AutoRead").IsVisible && !t.Find<DockPanel>("RemoteSpeed").IsVisible,"local API");
-        Check(t.Button("InstallTools").IsVisible && !t.Button("DeviceSetup").IsVisible,"tools without key sharing");
-        t.Preview("linked");
-        t.Find<RadioButton>("Fresh").IsChecked=true;
-        Check(!t.Linked() && !t.Find<CheckBox>("AutoRead").IsVisible && t.Find<DockPanel>("RemoteSpeed").IsVisible,"server mode");
         Check(t.Find<RadioButton>("Standard").IsChecked==true,"remote Standard by default");
         t.Preview("remote-chats");
         t.Find<RadioButton>("Existing").IsChecked=true;
@@ -126,19 +112,6 @@ internal sealed partial class Settings {
         t.Find<RadioButton>("Fast").IsChecked=true;
         t.Click("RemoteRun");
         Check(t.closed,"launch");
-        var w=new Settings(false);
-        w.win.ShowInTaskbar=false;
-        w.win.WindowStartupLocation=WindowStartupLocation.Manual;
-        w.win.Left=-25000;w.win.Top=-25000;
-        w.win.Show();
-        w.Click("Browse");
-        Settle(()=>w.projects.Items.Count!=3);
-        w.projects.SelectedIndex=2;
-        w.Click("UseProject");
-        Check(w.Linked(),"linked by default");
-        w.Find<CheckBox>("AutoRead").IsChecked=false;
-        w.Click("RemoteRun");
-        Check(w.closed,"linked project launch");
         app.Shutdown();
         Console.WriteLine("SETTINGS_OK");
         return 0;

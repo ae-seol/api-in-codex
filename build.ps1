@@ -11,6 +11,6 @@ try {
     $env:LIB = $null
     & $compiler @base @ui '/target:winexe' '/out:plugins\api-in-codex\API in Codex.exe' 'src\Launcher.cs' 'src\Settings.cs' 'src\ProjectPicker.cs' 'src\RemotePicker.cs' 'src\FolderPicker.cs'
     if ($LASTEXITCODE) { throw 'Settings build failed' }
-    & $compiler @base "/lib:$framework\WPF" '/r:System.Management.dll' '/r:System.Web.Extensions.dll' '/r:UIAutomationClient.dll' '/r:UIAutomationTypes.dll' '/r:WindowsBase.dll' '/r:System.IO.Compression.FileSystem.dll' '/r:System.IO.Compression.dll' '/target:exe' '/out:plugins\api-in-codex\ApiInCodexHost.exe' 'src\Launcher.cs' 'src\Host.cs' 'src\RemoteReader.cs' 'src\ToolWindow.cs'
+    & $compiler @base "/lib:$framework\WPF" '/r:System.Management.dll' '/r:UIAutomationClient.dll' '/r:UIAutomationTypes.dll' '/r:WindowsBase.dll' '/r:System.IO.Compression.FileSystem.dll' '/r:System.IO.Compression.dll' '/target:exe' '/out:plugins\api-in-codex\ApiInCodexHost.exe' 'src\Launcher.cs' 'src\Host.cs' 'src\RemoteReader.cs'
     if ($LASTEXITCODE) { throw 'Host build failed' }
 } finally { $env:LIB = $oldLib; Pop-Location }

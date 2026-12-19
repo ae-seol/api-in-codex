@@ -73,10 +73,6 @@ def preferences(data):
         return remote.resolve_link(data.get("link"))
     if action=="remote-chats":
         return {"chats":remote.chats(data.get("ref"))}
-    if action=="linked-project":
-        import bridge
-        path=bridge.prepare(data.get("ref"),data.get("id"),data.get("automatic") is True)
-        return launch(path)
     if action=="remote-open":
         return remote.launch(data.get("ref"),data.get("id"),data.get("intent"),
                              separate=data.get("separate",True) is not False,pasted=data.get("link"),
@@ -127,9 +123,6 @@ def preferences(data):
 
 
 def main(op):
-    if op=="paired-status":
-        import bridge
-        return bridge.status()
     if op=="share":
         import device_keys
         return device_keys.terminal_share()
@@ -168,19 +161,9 @@ def main(op):
 
 if __name__=="__main__":
     try:
-        if sys.argv[1:]==["remote-tool"]:
-            import tool_jobs
-            print(tool_jobs.receive(),flush=True)
-            sys.exit(0)
-        if sys.argv[1:]==["paired-tools"]:
-            import paired_tools
-            paired_tools.serve()
-            sys.exit(0)
         result=main(sys.argv[1] if len(sys.argv)==2 else "help")
     except L.PluginError as exc:
         result={"error":str(exc)}
     except Exception:
         result={"error":"Could not complete this local action."}
-    if sys.argv[1:]==["paired-tools"]:
-        sys.exit(1)
     print(json.dumps(result,ensure_ascii=False))
