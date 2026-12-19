@@ -135,15 +135,16 @@ internal sealed partial class Settings {
     void ProjectControls() {
         var row=Picked();
         bool typed=TypedPath(search.Text.Trim());
+        bool linked=search.Text.Trim().StartsWith("codex://threads/",StringComparison.Ordinal);
         bool remote=row!=null && Text(row,"kind")=="Remote";
-        Button("UseProject").Content=remote?"View chats":typed?"Use folder":"Use project";
-        Button("UseProject").IsEnabled=!choosingBusy && (typed||row!=null);
+        Button("UseProject").Content=linked?"Find chat":remote?"View chats":typed?"Use folder":"Use project";
+        Button("UseProject").IsEnabled=!choosingBusy && (linked||typed||row!=null);
         Button("Devices").Visibility=remote?Visibility.Collapsed:Visibility.Visible;
         Button("PickFolder").Visibility=remote?Visibility.Collapsed:Visibility.Visible;
         Button("CopyInstall").Visibility=remote?Visibility.Visible:Visibility.Collapsed;
         Button("CopyProject").Visibility=remote?Visibility.Visible:Visibility.Collapsed;
         projects.IsEnabled=search.IsEnabled=Button("Devices").IsEnabled=Button("CopyInstall").IsEnabled=Button("CopyProject").IsEnabled=Button("PickFolder").IsEnabled=!choosingBusy;
-        Label("PickerInfo").Text=choosingBusy?"Opening…":remote?
+        Label("PickerInfo").Text=choosingBusy?"Opening…":linked?"Press Enter to select this conversation.":remote?
             "View chats to open a conversation on this paired device.":
             typed?"Press Enter to select this folder.":projects.Items.Count==0?
             "No matches. Browse or enter a folder path.":"Select a project or browse a Windows or WSL folder.";
@@ -151,6 +152,9 @@ internal sealed partial class Settings {
 
     void Choose() {
         if(choosingBusy || !Button("UseProject").IsEnabled)return;
+        if(search.Text.Trim().StartsWith("codex://threads/",StringComparison.Ordinal)){
+            FindLinkedChat(search.Text.Trim());return;
+        }
         var row=Picked();
         if(row!=null && Text(row,"kind")=="Remote"){ShowRemote(row);return;}
         string path=row!=null?Text(row,"path"):search.Text.Trim();
@@ -159,6 +163,24 @@ internal sealed partial class Settings {
             catch(Exception) {Notice("Open WSL and enter its project path.",true);return;}
         }
         if(!String.IsNullOrEmpty(path))SelectFolder(path);
+    }
+
+    async void FindLinkedChat(string link) {
+        choosingBusy=true;ProjectControls();Controls();Notice("");
+        Row data=null;
+        try {data=await Task.Run(()=>Exchange(new {action="resolve-link",link=link}));}
+        catch(Exception ex) {if(!closed)Notice(ex.Message,true);}
+        finally {choosingBusy=false;if(!closed){ProjectControls();Controls();}}
+        if(closed || data==null)return;
+        search.Clear();
+        if(Text(data,"kind")=="remote"){
+            ShowRemote((Row)data["project"],Text(data,"id"));
+            return;
+        }
+        SetFolder(Text(data,"path"));
+        requestedChat=Text(data,"id");
+        ShowProjects(false);
+        if(!timer.IsEnabled)Toggle();
     }
 
     async void SelectFolder(string path) {

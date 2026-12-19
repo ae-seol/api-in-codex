@@ -4,7 +4,7 @@ Open a local API desktop or a paired computer's chat in an official Windows desk
 
 [한국어 사용법](README.ko.md)
 
-**0.13.0** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
+**0.13.1** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
 
 ## Run
 
@@ -27,20 +27,22 @@ No prompt hook is installed. The standard desktop keeps its provider and sign-in
 
 Search saved projects from both profiles. **Browse** opens the Windows folder picker. You can also enter a local or WSL path. **Remote** lists saved projects on paired computers. **Device settings** manages pairing.
 
+To open Settings on the controlling computer while viewing a remote chat, use **Copy chat link**, then open **API in Codex** from Windows Start. Paste the link in the search box and press Enter. The plugin looks up the project, device and chat on this PC. It does not monitor the clipboard. Installation in the primary Windows profile creates the shortcut. A host-side plugin command by itself cannot open a window on the controller.
+
 ![Project picker](docs/projects.png)
 
 ## Open a remote chat
 
 1. In Settings, choose **Change → Remote project → View chats**. Pick a conversation and press **Open chat**. The separate Remote window is reused. Clear the checkbox to use the main desktop instead.
 2. Select **Set up server**. Send the draft in the paired chat. Use a key configured on that host or **Share key** below.
-3. Choose **Run in this chat**. Read and send the activation draft once, then type text normally. **New chat** prepares a request for a blank conversation. Click the returned start link and send the activation draft there. Use the returned plain link or ID if the new chat is still missing from the list.
+3. Choose **Run in this chat**. Append your first question to the activation draft before pressing Send. Afterwards, use ordinary text. **New chat** prepares a request for a blank conversation. Click the returned start link and add your first question to the draft. A first remote message still needs your Send action. An existing active chat can be reopened with **Open chat**.
 4. Type **API off** to stop forwarding. Refreshing a window, closing it, or switching computers does not turn off the chat.
 
 ![Remote project](docs/remote.png)
 
 ![Remote chats](docs/remote-chats.png)
 
-The controller reads the desktop's project metadata and local chat index in read-only mode. It only offers Remote Control devices. The short device label distinguishes computers with similar paths. Opening a chat requires no plugin on the host. If a chat hasn't been indexed, paste its Codex link under the matching remote project. An unindexed ID can only be opened. Check the folder in the official app. If there are no chats yet, start one on that host in Codex first.
+The controller reads the desktop's project metadata and local chat index in read-only mode. It only offers Remote Control devices. The short device label distinguishes computers with similar paths. Opening a chat requires no plugin on the host. If a chat hasn't been indexed, paste its plain Codex link under the matching remote project. A full link with the device ID permits a Run draft. A bare thread ID permits opening only. Check the folder in the official app. If there are no chats yet, start one on that host in Codex first.
 
 The Remote window uses the [existing paired connection](https://learn.chatgpt.com/docs/remote-connections), the signed-in Codex home and a separate UI data directory. It uses the device and thread IDs from **Copy chat link**. The desktop's internal index format, window flags and device-specific link parameters can change between versions. No SSH, account export, public listener or continuously running plugin service is required.
 

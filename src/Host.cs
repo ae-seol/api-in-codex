@@ -57,7 +57,7 @@ internal static class Host {
                 && action!="remote-edit" && action!="remote-reset" && action!="remote-on"
                 && action!="remote-off" && action!="remote-next" && action!="remote-next-edit"
                 && action!="remote-offer" && action!="remote-accept" && action!="remote-accept-test"
-                && action!="remote-check" && action!="share")
+                && action!="remote-check" && action!="share" && action!="remote-settings")
                 throw new Exception("Unsupported command.");
             if(action=="hook") {Console.WriteLine("{}");return 0;}
             string root=AppDomain.CurrentDomain.BaseDirectory;

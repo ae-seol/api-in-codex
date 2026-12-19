@@ -23,7 +23,8 @@ ACTIVATE=(
     "pass each of my following ordinary text requests once to the installed plugin's remote-next command "
     "on this computer. Keep the project folder. Use remote-next-edit only for edits I explicitly request. "
     "Return the API answer and request count. If the plugin fails, report the error and stop. "
-    "Do not forward credentials, previous messages, or setup commands. No prompt hooks."
+    "Do not forward credentials, previous messages, or setup commands. No prompt hooks. "
+    "If I include a first task below, handle it immediately after activation.\n\nFirst task (optional)\n"
 )
 INSTALL=(
     "Install or update API in Codex on this connected computer for the current user. "
@@ -124,6 +125,46 @@ def parse_link(value,device):
     return parsed.path[1:]
 
 
+def resolve_link(value):
+    """Find a project using only the host and thread in Copy chat link."""
+    if not isinstance(value,str) or not value.startswith("codex://threads/") or len(value)>1024:
+        raise L.PluginError("Paste a link from Copy chat link.")
+    try:
+        url=urlsplit(value)
+        query=parse_qsl(url.query,keep_blank_values=True,strict_parsing=True,max_num_fields=2) if url.query else []
+    except ValueError:
+        raise L.PluginError("Invalid Codex link.") from None
+    if not query:
+        tid=parse_link(value,"local")
+        for home,label in ((d.HOME,"Codex"),(native.PROFILE,"API")):
+            if not home.is_dir():
+                continue
+            try:
+                with projects.ProjectClient(home) as app:
+                    row=app.call("thread/read",{"threadId":tid,"includeTurns":False})["thread"]
+                if row.get("id")!=tid or (row.get("modelProvider")==native.PROVIDER)!=(label=="API"):
+                    continue
+                path=projects.local_root(row.get("cwd"))
+                if path:
+                    return {"kind":"local","id":tid,"path":path,"profile":label}
+            except (L.PluginError,OSError,ValueError,TypeError,KeyError):
+                continue
+        raise L.PluginError("No local chat found. For a paired chat, include its device ID.")
+    if len(query)!=1 or query[0][0]!="hostId" or not projects.REMOTE_HOST.fullmatch(query[0][1]):
+        raise L.PluginError("Only plain local or paired Codex chat links are supported.")
+    device=query[0][1]
+    tid=parse_link(value,device)
+    matches=[]
+    for ref,host_id,path,name,_ in projects.remote_entries(d.HOME):
+        if device!=host_id:
+            continue
+        if any(r["id"]==tid for r in chats(ref)):
+            matches.append(dict(kind="Remote",name=name,path=path,ref=ref,device=L.digest(device)[:6]))
+    if len(matches)!=1:
+        raise L.PluginError("No unique indexed project. Select the paired project and paste the ID there.")
+    return {"kind":"remote","project":matches[0],"id":tid}
+
+
 def link(device,tid,action):
     if (not projects.REMOTE_HOST.fullmatch(device) or not L.THREAD.fullmatch(tid)
             or action not in DRAFTS):
@@ -139,7 +180,7 @@ def transfer_draft(device,tid,action,reply,name,check):
     if action=="offer":
         request=device_keys.start(device,tid)
         return (MENTION+" remote offer "+request+
-                "\nUse the installed API in Codex 0.13.0 remote-offer action in THIS chat. "
+                "\nUse the installed API in Codex 0.13.1 remote-offer action in THIS chat. "
                 "Use stdin current:"+request[:22]+" to read this public request. Return just the AIC1R_ reply and fingerprint. "
                 "Do not request an API key or open a desktop.")
     if not host.WINDOWS:
@@ -157,8 +198,8 @@ def transfer_draft(device,tid,action,reply,name,check):
 def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False):
     _,device,_,name,_=entry(ref)
     if pasted:
-        if action!="open":
-            raise L.PluginError("Open the pasted link before preparing a request.")
+        if action!="open" and not (action=="run" and isinstance(pasted,str) and "?hostId=" in pasted):
+            raise L.PluginError("Use a complete paired chat link to prepare an API draft.")
         tid=parse_link(pasted,device)
     elif not tid or not any(r["id"]==tid for r in chats(ref)):
         raise L.PluginError("Select a chat from this remote project.")

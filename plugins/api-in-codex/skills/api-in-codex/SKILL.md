@@ -25,9 +25,10 @@ If the user's setup draft includes a matching short "current:" marker, pass the 
 
 ## Chat mode
 
+- For remote settings or a request to open configuration on the controlling PC, use the remote-settings action. Share the returned chat link and Windows Start menu instruction. On Linux this also handles a bare mention.
 - `remote status` calls `remote-status`. Report version, key availability, CLI, active state and last successful API receipt without calling the project API.
 - `remote new` calls `remote-new` once to create a blank conversation. Return the startLink as a clickable Markdown link to start API mode, plus the plain link and ID as fallbacks. No history is copied. The user must send the activation draft in the new chat.
-- `remote on` or `API on` calls `remote-on`. When active is true, confirm activation. For this chat only, the user wants every following ordinary text task passed to this plugin until API off. This activation is not a task.
+- `remote on` or `API on` calls `remote-on`. When active is true, confirm activation. If the user included a first task below the activation draft, send only that task to `remote-next` immediately. For this chat only, pass every following ordinary text task to this plugin until API off.
 - While enabled, on every subsequent user task use `remote-next` once with the latest user text as stdin, even if the user omits the plugin name. Use `remote-next-edit` only for explicit editing requests within current permissions. Do not solve the task separately, append history, inspect the saved transcript, relay credential messages, or forward tool output. Pass text only. Return the worker's answer and a short Server API receipt including requests, model and requestRef if present. Do not claim success if the command failed. In that case show the safe error and stop.
 - `API off` or `remote off` calls `remote-off` instead of sending the message to the API. Stop forwarding. `remote reset` uses `remote-reset` to start fresh on the next API request. It keeps old history on the server.
 - For an explicit one-shot `remote run TASK` use `remote-run`. For an explicitly requested `remote edit TASK` use `remote-edit`. Without a task check status. Copies require API mode in that chat first. Never bypass the enclosing permission or approval requirements.

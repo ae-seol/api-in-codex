@@ -29,6 +29,17 @@ class Starter(projects.ProjectClient):
     methods=("initialize","initialized","thread/start","thread/read","thread/name/set")
 
 
+def chat_link(tid):
+    if not isinstance(tid,str) or not L.THREAD.fullmatch(tid):
+        raise L.PluginError("Copy the current chat link in Codex.")
+    field="electron-local-remote-control-environment-id"
+    env_id=projects._local_metadata(d.HOME,(field,)).get(field)
+    url="codex://threads/"+tid
+    if isinstance(env_id,str) and projects.REMOTE_HOST.fullmatch("remote-control:"+env_id):
+        url+="?"+urlencode({"hostId":"remote-control:"+env_id})
+    return url
+
+
 def new_chat():
     """Create a blank native conversation on this host through the official RPC."""
     cwd=Path.cwd().resolve()
@@ -43,11 +54,7 @@ def new_chat():
         if saved["id"]!=tid or not Path(saved["cwd"]).samefile(cwd):
             raise L.PluginError("Could not verify the saved remote chat.")
     # The public routing ID is already part of Codex's Copy chat link format.
-    field="electron-local-remote-control-environment-id"
-    env_id=projects._local_metadata(d.HOME,(field,)).get(field)
-    url="codex://threads/"+tid
-    if isinstance(env_id,str) and projects.REMOTE_HOST.fullmatch("remote-control:"+env_id):
-        url+="?"+urlencode({"hostId":"remote-control:"+env_id})
+    url=chat_link(tid)
     import remote
     return {"answer":"Open this chat and send the API mode draft. If the draft is missing, use @API in Codex remote on.",
             "thread":tid,"link":url,"startLink":url+("&" if "?" in url else "?")+urlencode({"prompt":remote.ACTIVATE})}
@@ -289,6 +296,14 @@ def command(op):
         return mode(op=="remote-on")
     if op=="remote-check":
         return verify_api()
+    if op=="remote-settings":
+        url=chat_link(os.getenv("CODEX_THREAD_ID"))
+        result={"answer":"Open API in Codex from Windows Start on the controlling PC. Paste the paired chat link and press Enter."}
+        if "?hostId=" in url:
+            result["link"]=url
+        else:
+            result["answer"]+=" Use Copy chat link in Codex to include the device."
+        return result
     if op=="remote-status":
         version=json.loads((d.ROOT/".codex-plugin/plugin.json").read_bytes())["version"]
         try:

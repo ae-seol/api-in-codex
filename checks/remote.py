@@ -127,6 +127,28 @@ class Remote(unittest.TestCase):
             with self.assertRaises(L.PluginError):
                 remote.parse_link(x,self.host)
 
+    def test_find_chat_in_project_picker(self):
+        self.populate()
+        link=remote.link(self.host,self.id,"open")
+        with patch.object(remote,"launch",side_effect=AssertionError("unexpected launch")):
+            result=app.preferences({"action":"resolve-link","link":link})
+            self.assertEqual(result["project"]["ref"],self.ref)
+            self.assertEqual(result["id"],self.id)
+            self.assertNotIn(self.host,str(result))
+            for value in (link+"&prompt=run",remote.link(self.other,self.id,"open"),
+                          link.replace("remote-control","remote-ssh"),link.replace("codex://","https://")):
+                with self.assertRaises(L.PluginError):
+                    remote.resolve_link(value)
+
+    def test_local_link_resolves_only_local_profile(self):
+        with patch.object(projects,"ProjectClient") as rpc,patch.object(projects,"local_root",return_value=self.path):
+            rpc.return_value.__enter__.return_value.call.return_value={
+                "thread":{"cwd":self.path,"id":self.id,"modelProvider":"openai"}}
+            result=remote.resolve_link("codex://threads/"+self.id)
+            self.assertEqual(result,dict(kind="local",path=self.path,id=self.id,profile="Codex"))
+            with self.assertRaises(L.PluginError):
+                remote.resolve_link("codex://threads/"+self.foreign)
+
     def test_launch_keeps_login_and_filters_keys(self):
         self.populate()
         with patch.dict(os.environ,{"CODEX_ELECTRON_USER_DATA_PATH":"other","OPENAI_API_KEY":"bad",

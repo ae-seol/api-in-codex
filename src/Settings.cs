@@ -23,7 +23,7 @@ internal sealed partial class Settings {
     readonly ListBox chats;
     readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(25)};
     internal readonly Window win;
-    string project;
+    string project,requestedChat;
     bool ready,busy,loading,closed;
     int revision,version;
 
@@ -69,6 +69,7 @@ internal sealed partial class Settings {
     }
 
     void SetFolder(string path) {
+        requestedChat=null;
         project=Path.GetFullPath(path);
         Label("Folder").Text=new DirectoryInfo(project).Name;
         Label("PathLabel").Text=project;
@@ -207,7 +208,7 @@ internal sealed partial class Settings {
 
     void Display(IList rows) {
         var current=chats.SelectedItem as ListBoxItem;
-        string selected=current==null?Environment.GetEnvironmentVariable("CODEX_THREAD_ID"):Text((Row)current.Tag,"id");
+        string selected=requestedChat??(current==null?Environment.GetEnvironmentVariable("CODEX_THREAD_ID"):Text((Row)current.Tag,"id"));
         chats.Items.Clear();
         foreach(Row row in rows) {
             bool api=Text(row,"profile")=="API";
@@ -229,7 +230,7 @@ internal sealed partial class Settings {
             layout.Children.Add(desc);
             var item=new ListBoxItem{Tag=row,Content=layout,ToolTip=Text(row,"name")+"\n"+path};
             chats.Items.Add(item);
-            if(Text(row,"id")==selected)chats.SelectedItem=item;
+            if(Text(row,"id")==selected){chats.SelectedItem=item;requestedChat=null;}
         }
         Label("Count").Text=rows.Count+(rows.Count==1?" chat":" chats");
         if(chats.SelectedItem==null)Label("ListInfo").Text=rows.Count==0?"No conversations in this folder.":"Select a chat to resume it or continue in the other profile.";
@@ -279,7 +280,10 @@ internal sealed partial class Settings {
         }
         try {
             var app=new Application();
-            return app.Run(new Settings(args.Length==1 && args[0]=="--chats").win);
+            var settings=new Settings(args.Length==1 && args[0]=="--chats");
+            if(args.Length==1 && args[0]=="--projects")
+                settings.win.Loaded+=(s,e)=>settings.ShowProjects(true);
+            return app.Run(settings.win);
         } catch(Exception e) {
             MessageBox.Show(e.Message,"API in Codex",MessageBoxButton.OK,MessageBoxImage.Warning);
             return 1;

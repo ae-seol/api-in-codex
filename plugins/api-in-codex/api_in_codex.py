@@ -68,6 +68,8 @@ def preferences(data):
     action=data.get("action")
     if action=="remote-setup-text":
         return {"text":remote.INSTALL}
+    if action=="resolve-link":
+        return remote.resolve_link(data.get("link"))
     if action=="remote-chats":
         return {"chats":remote.chats(data.get("ref"))}
     if action=="remote-open":
@@ -141,6 +143,9 @@ def main(op):
         return updater.update()
     if op=="preferences":
         return preferences(json.loads(sys.stdin.buffer.read(16384).decode("utf-8-sig")))
+    if not host.WINDOWS and op in ("run","window","connect","setup","settings","chats"):
+        import server_run
+        return server_run.command("remote-settings")
     if op in ("run","window"):
         if not host.WINDOWS or not L.state()["ready"]:
             return settings()

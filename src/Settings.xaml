@@ -77,8 +77,8 @@
       <StackPanel Name="ProjectPicker" Visibility="Collapsed" Margin="0,14,0,0">
         <Border BorderBrush="#C7C7C7" BorderThickness="1" CornerRadius="8" Padding="10,0" Height="36">
           <Grid>
-            <TextBlock Name="SearchHint" Text="Search projects or enter a folder path" Foreground="{StaticResource Muted}" IsHitTestVisible="False" VerticalAlignment="Center"/>
-            <TextBox Name="Search" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" AutomationProperties.Name="Search projects or type a folder path"/>
+            <TextBlock Name="SearchHint" Text="Search projects, enter a path or paste a chat link" Foreground="{StaticResource Muted}" IsHitTestVisible="False" VerticalAlignment="Center"/>
+            <TextBox Name="Search" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" AutomationProperties.Name="Search projects, type a folder path or paste a chat link"/>
           </Grid>
         </Border>
         <ListBox Name="Projects" Margin="0,10,0,0" MaxHeight="248" MinHeight="48" BorderThickness="0"

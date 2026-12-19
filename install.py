@@ -78,6 +78,49 @@ def registered():
     return False
 
 
+def shortcut(cached=None):
+    """Local Start Menu launcher, with no service or keyboard monitoring."""
+    if not host.WINDOWS:
+        return
+    home=Path(os.environ.get("CODEX_HOME") or Path.home()/".codex").resolve()
+    if home!=(Path.home()/".codex").resolve():
+        return
+    target=str(cached/"API in Codex.exe") if cached else ""
+    env=dict(os.environ,API_IN_CODEX_SHORTCUT_TARGET=target,
+             API_IN_CODEX_SHORTCUT_ROOT=str(home/"plugins/cache"/MARKET/"api-in-codex"))
+    shell=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
+    # No command string is built from project paths or URL parameters.
+    script=r"""
+$ErrorActionPreference="Stop"
+$folder=[Environment]::GetFolderPath('Programs')
+if(-not $folder){exit 1}
+$file=Join-Path $folder 'API in Codex.lnk'
+$link=(New-Object -ComObject WScript.Shell).CreateShortcut($file)
+$label="API in Codex - Project picker"
+if(Test-Path -LiteralPath $file) {
+    if($link.Description -ne $label -or -not $link.TargetPath.StartsWith(
+            ($env:API_IN_CODEX_SHORTCUT_ROOT+'\'),[StringComparison]::OrdinalIgnoreCase)){exit 2}
+}
+if(-not $env:API_IN_CODEX_SHORTCUT_TARGET) {
+    if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}
+    exit
+}
+$link.TargetPath=$env:API_IN_CODEX_SHORTCUT_TARGET
+$link.WorkingDirectory=[Environment]::GetFolderPath('MyDocuments')
+$link.Description=$label
+$link.Arguments='--projects'
+$link.Save()
+"""
+    try:
+        result=subprocess.run([str(shell),"-NoProfile","-NonInteractive","-Command",script],
+                              env=env,stdin=subprocess.DEVNULL,capture_output=True,
+                              creationflags=host.NO_WINDOW,timeout=15)
+        if result.returncode:
+            print("Start Menu shortcut unchanged. Use the installed settings window.")
+    except (OSError,subprocess.TimeoutExpired):
+        print("Start Menu shortcut unavailable. Use the installed settings window.")
+
+
 def check_directory(path):
     if not path.resolve().is_relative_to(CATALOG.resolve()):
         raise RuntimeError("Unexpected destination outside the managed catalog.")
@@ -106,7 +149,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.13.0":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.13.1":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint
@@ -220,6 +263,7 @@ def main(action):
             raise RuntimeError("No managed registration found.")
         run("remove", SELECTOR)
         run("marketplace", "remove", MARKET)
+        shortcut()
         print("Unregistered. Your saved key and output files were kept.")
         return
     if action == "server-key":
@@ -236,6 +280,7 @@ def main(action):
     if not host.WINDOWS:
         print("Server commands installed. Use @API in Codex remote status in a connected chat.")
         return
+    shortcut(cached)
     sys.path.insert(0, str(cached))
     import ledger
     ready = ledger.state()["ready"]

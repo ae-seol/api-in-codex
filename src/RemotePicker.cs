@@ -26,7 +26,7 @@ internal sealed partial class Settings {
         Button("RemoteRun").Click+=(s,e)=>RemoteAction("run");
         Button("RemoteSetup").Click+=(s,e)=>RemoteAction("setup");
         Button("RemoteNew").Click+=(s,e)=>RemoteAction("new");
-        Button("RemoteRefresh").Click+=(s,e)=>RefreshRemote();
+        Button("RemoteRefresh").Click+=(s,e)=>RefreshRemote(null);
         remoteLink.TextChanged+=(s,e)=>RemoteControls();
         remoteChats.SelectionChanged+=(s,e)=>RemoteControls();
         remoteChats.MouseDoubleClick+=(s,e)=>{
@@ -38,7 +38,7 @@ internal sealed partial class Settings {
         remoteChats.KeyDown+=enter;
     }
 
-    void ShowRemote(Row row) {
+    void ShowRemote(Row row,string desired=null) {
         remote=row;
         ShowTransfer(false);
         secret.Clear();
@@ -51,7 +51,7 @@ internal sealed partial class Settings {
         Label("PathLabel").ToolTip=Text(row,"path");
         Find<StackPanel>("ProjectPicker").Visibility=Visibility.Collapsed;
         Find<StackPanel>("RemotePanel").Visibility=Visibility.Visible;
-        RefreshRemote();
+        RefreshRemote(desired);
     }
 
     void BackToProjects() {
@@ -96,8 +96,10 @@ internal sealed partial class Settings {
         remoteLink.IsEnabled=Button("RemoteRefresh").IsEnabled=!choosingBusy && !sharing;
         Button("Browse").IsEnabled=Find<CheckBox>("SeparateRemote").IsEnabled=!choosingBusy;
         Button("RemoteOpen").IsEnabled=!choosingBusy && !sharing && (selected||link);
-        Button("RemoteRun").IsEnabled=Button("RemoteNew").IsEnabled=Button("RemoteSetup").IsEnabled=
-            !choosingBusy && !sharing && selected && !link;
+        bool pairedLink=link && remoteLink.Text.Trim().StartsWith("codex://threads/",StringComparison.Ordinal)
+            && remoteLink.Text.Contains("?hostId=");
+        Button("RemoteRun").IsEnabled=!choosingBusy && !sharing && ((selected && !link) || pairedLink);
+        Button("RemoteNew").IsEnabled=Button("RemoteSetup").IsEnabled=!choosingBusy && !sharing && selected && !link;
         Button("ShareKey").IsEnabled=!choosingBusy && (sharing || (ready && selected && !link));
         Button("ShareKey").ToolTip=ready?"Copy to this paired computer":"Save a project key on this PC first.";
         deviceReply.IsEnabled=Button("RequestCode").IsEnabled=Find<CheckBox>("VerifyCopy").IsEnabled=!choosingBusy && sharing;
@@ -105,9 +107,9 @@ internal sealed partial class Settings {
         Button("ApproveKey").IsEnabled=!choosingBusy && sharing &&
             System.Text.RegularExpressions.Regex.IsMatch(deviceReply.Text.Trim(),@"^AIC1R_[a-zA-Z0-9_-]{160}$");
         Button("RemoteOpen").Content=link?"Open link  ↗":"Open chat  ↗";
-        Label("RemoteInfo").Text=link?"Opens the ID on this device. Confirm the folder in Codex.":
+        Label("RemoteInfo").Text=link?"Confirm the folder in Codex. A full link from this device also supports a Run draft.":
             !selected?"Select a chat or paste a link. For a first chat, open the project in Codex.":
-            "Run prepares a draft for this chat. Send it once, then type normally. Codex forwards your text to the server API. Type API off to stop.";
+            "Add your first task to the Run draft and send it. Codex relays text to the server API. Type API off to stop.";
     }
 
     void DisplayRemote(IList rows,string id) {
@@ -128,9 +130,9 @@ internal sealed partial class Settings {
         if(remoteChats.SelectedItem!=null)remoteChats.ScrollIntoView(remoteChats.SelectedItem);
     }
 
-    async void RefreshRemote() {
+    async void RefreshRemote(string desired) {
         if(choosingBusy || remote==null)return;
-        string id=SelectedRemoteId(),reference=Text(remote,"ref");
+        string id=desired??SelectedRemoteId(),reference=Text(remote,"ref");
         choosingBusy=true;RemoteControls();Notice("");
         remoteChats.Items.Clear();
         Label("RemoteCount").Text="Updating…";
@@ -146,7 +148,7 @@ internal sealed partial class Settings {
     async void RemoteAction(string intent) {
         if(choosingBusy || remote==null)return;
         string id=SelectedRemoteId(),link=remoteLink.Text.Trim();
-        if(id==null && link.Length==0 || intent!="open" && link.Length>0)return;
+        if(id==null && link.Length==0 || intent!="open" && intent!="run" && link.Length>0)return;
         var request=new {action="remote-open",@ref=Text(remote,"ref"),id=id,intent=intent,link=link,
             reply=intent=="approve"?deviceReply.Text.Trim():null,check=Find<CheckBox>("VerifyCopy").IsChecked==true,
             separate=Find<CheckBox>("SeparateRemote").IsChecked==true};
