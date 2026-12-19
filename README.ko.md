@@ -1,10 +1,10 @@
-# API in Codex · 0.13.2
+# API in Codex · 0.13.3
 
 기본 창은 지금 쓰는 계정과 모델을 유지합니다. **Run with new chat**은 API 프로필에 새 대화를 엽니다. **Continue with chat**은 현재 프로젝트의 대화 목록을 펼칩니다.
 
 ## 처음 사용하기
 
-1. Windows에서 ZIP을 풀고 `Install.cmd`를 실행합니다. 이미 0.13.2을 설치했다면 건너뛰세요.
+1. Windows에서 ZIP을 풀고 `Install.cmd`를 실행합니다. 이미 0.13.3을 설치했다면 건너뛰세요.
 2. Codex에서 프로젝트를 열고 `@` 메뉴에서 **API in Codex**를 선택해 보냅니다. 설정 화면의 **Project** 경로를 확인하세요. **Change**로 폴더를 바꿀 수 있습니다.
 3. **Saved on this PC**가 보이면 기존 키를 사용합니다. 처음이라면 **Project key**에 키를 입력하고 **Save and run**을 누릅니다. 채팅에 키를 입력하지 마세요.
 4. **Run with new chat**을 누르세요. 처음에는 API 전용 앱을 실행하고, 이후에는 실행 중인 API 프로필을 재사용해 새로운 대화 입력 화면을 엽니다. 첫 메시지를 보내기 전에는 빈 화면이 대화 목록에 추가되지 않을 수 있습니다. API 창 안에서 **New chat**을 눌러도 됩니다.
@@ -67,6 +67,7 @@ Windows에서는 원격 컴퓨터의 **API in Codex** 설정에서 프로젝트 
 | 원격 대화에서 입력할 내용 | 동작 |
 | --- | --- |
 | `@API in Codex remote status` | API를 호출하지 않고 키 설정 여부만 확인합니다. |
+| `@API in Codex remote diagnose` | 서버 폴더와 임시 CLI 세션 시작·재개, TLS 연결을 확인합니다. 유료 모델 요청은 없습니다. |
 | `@API in Codex remote on` | 이 대화와 폴더에서 텍스트 전달을 켭니다. |
 | `API off` | 이후 메시지 전달을 멈춥니다. |
 | `@API in Codex remote check` | 빈 폴더에서 유료 API 검증 요청을 한 번 보냅니다. |

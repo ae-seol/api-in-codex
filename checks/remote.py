@@ -277,6 +277,17 @@ class Remote(unittest.TestCase):
             with self.assertRaisesRegex(L.PluginError,"Nested"):
                 server.command("remote-new")
 
+    def test_failed_cli_uses_only_safe_error_categories(self):
+        with self.assertRaises(L.PluginError) as failure:
+            server.collect([sys.executable,"-I","-c",
+                            "import sys;sys.stderr.write('permission denied /private diagnostics');sys.exit(2)"],
+                           dict(os.environ),"nonsecret fixture",None)
+        self.assertIn("permission denied",str(failure.exception))
+        self.assertNotIn("private",str(failure.exception))
+        self.assertNotIn("diagnostics",str(failure.exception))
+        self.assertIsNone(server.classify("unrelated custom output"))
+        self.assertEqual(server.classify("os error 10013"),"network blocked")
+
     def test_headless_setup_rejects_pipe(self):
         with patch.object(install.host,"WINDOWS",True),patch.object(sys,"stdin",io.StringIO("untrusted")),\
                 patch.object(L,"preferences",side_effect=AssertionError("accepted piped key")):

@@ -34,7 +34,7 @@ class ProjectClient:
         self.timer=threading.Timer(100,self.process.kill)
         self.timer.start()
         try:
-            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.13.2"),
+            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.13.3"),
                                         capabilities=dict(experimentalApi=True)))
             self.call("initialized",{},False)
             return self

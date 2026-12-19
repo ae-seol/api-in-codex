@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import http.server
+import ssl
 import json
 import os
 from pathlib import Path
@@ -115,6 +116,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as exc:
             if isinstance(exc,L.PluginError):
                 self.server.last_error=str(exc)
+            elif isinstance(exc,ssl.SSLError):
+                self.server.last_error="OpenAI TLS verification or connection failed."
+            elif isinstance(exc,TimeoutError):
+                self.server.last_error="OpenAI connection timed out."
+            elif isinstance(exc,OSError):
+                self.server.last_error=("Response stream interrupted." if started else
+                    "OpenAI network connection failed. Check the host's network permissions.")
+            else:
+                self.server.last_error="The API adapter could not process the response."
             if reserved:
                 self.server.finish(rid,"error")
                 self.server.report(params,compact,False)

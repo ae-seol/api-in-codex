@@ -12,6 +12,8 @@ import tempfile
 import time
 import secrets
 import re
+import http.client
+import ssl
 from urllib.parse import urlencode
 
 import desktop as d
@@ -146,28 +148,78 @@ def worker(server,session,edit):
     return args+["-"],env
 
 
+def classify(raw):
+    """Only emit labels from this fixed set. Never echo a CLI error or its arguments."""
+    value=raw.lower()
+    for label,markers in (
+        ("network blocked",("os error 10013","forbidden by its access permissions","network access is disabled")),
+        ("permission denied",("permission denied","access denied","access is denied","os error 5)","read-only file system")),
+        ("sandbox unavailable",("sandbox setup","sandbox initialization","blocked by policy","sandbox failed")),
+        ("session missing",("no saved session","no rollout found","thread not found","no session found")),
+        ("provider mismatch",("modelprovidermismatch","your current provider")),
+        ("profile unavailable",("failed to resolve codex_home","failed to initialize sqlite","unable to open database","database is locked","sqlite error")),
+        ("CLI options unsupported",("unexpected argument","unknown feature","unrecognized option","unrecognized subcommand")),
+        ("invalid configuration",("invalid configuration","invalid value","error loading config","failed to load config","config.toml")),
+        ("connection refused",("connection refused","os error 10061","could not connect")),
+        ("connection failed",("error sending request","stream disconnected","timed out")),
+        ("model unavailable",("model is not supported","model_not_found","unsupported model")),
+        ("authentication rejected",("unauthorized","incorrect api key","authentication failed")),
+    ):
+        if any(s in value for s in markers):
+            return label
+    return None
+
+
 def collect(args,env,task,expected):
     """Never relay raw event streams, CLI diagnostics or intermediate tool output."""
-    with subprocess.Popen(args,cwd=Path.cwd(),env=env,stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                          creationflags=host.NO_WINDOW) as child:
+    try:
+        process=subprocess.Popen(args,cwd=Path.cwd(),env=env,stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                                 creationflags=host.NO_WINDOW)
+    except OSError:
+        raise L.PluginError("Server CLI could not start. Check host execution permissions.") from None
+    with process as child:
         tid=answer=None
         complete=False
+        issue=None
+        diagnostic=[None]
+        def drain():
+            try:
+                for line in iter(lambda:child.stderr.readline(8192),b""):
+                    label=classify(line.decode("utf-8","ignore"))
+                    if label:
+                        diagnostic[0]=label
+            except (OSError,ValueError):
+                pass
+        reader=threading.Thread(target=drain,daemon=True)
+        reader.start()
         try:
-            child.stdin.write(task.encode("utf-8"))
-            child.stdin.close()
+            try:
+                child.stdin.write(task.encode("utf-8"))
+                child.stdin.close()
+            except BrokenPipeError:
+                pass
             for line in child.stdout:
-                row=json.loads(line)
+                try:
+                    row=json.loads(line)
+                except ValueError:
+                    raise L.PluginError("Malformed CLI event stream.") from None
                 if row.get("type")=="thread.started":
                     tid=row.get("thread_id")
+                elif row.get("type") in ("error","turn.failed"):
+                    issue=classify(line.decode("utf-8","ignore")) or issue
                 elif row.get("type")=="item.completed":
                     item=row.get("item") or {}
                     if item.get("type")=="agent_message":
                         answer=item.get("text")
                 elif row.get("type")=="turn.completed":
                     complete=True
-            if child.wait() or not complete or not isinstance(answer,str) or not answer.strip():
-                raise L.PluginError("Server API run failed. Check the server key, model access and Codex CLI.")
+            exit_code=child.wait()
+            reader.join(2)
+            if exit_code or not complete or not isinstance(answer,str) or not answer.strip():
+                stage="turn" if tid else "startup"
+                reason=issue or diagnostic[0] or ("missing answer" if complete else "no completed turn")
+                raise L.PluginError(f"Server CLI {stage} failed ({reason}, exit {exit_code}).")
         finally:
             if child.poll() is None:
                 child.kill()
@@ -205,10 +257,10 @@ def run(task,edit=False,*,follow=False,probe=False):
             try:
                 try:
                     tid,answer=collect(args,env,task,session)
-                except L.PluginError:
-                    if server.last_error:
-                        raise L.PluginError(server.last_error) from None
-                    raise
+                except L.PluginError as exc:
+                    error=server.last_error or str(exc)
+                    completed=sum(1 for compact,ok in events if ok and not compact)
+                    raise L.PluginError(f"{error} Adapter attempts {server.attempted}, completed {completed}.") from None
             finally:
                 server.stopping.set()
                 server.shutdown()
@@ -241,6 +293,66 @@ def verify_api():
     if (result["requests"]!=1 or result.get("http")!=200 or result["answer"].strip()!=expected):
         raise L.PluginError("The server check did not return the expected reply. Do not retry automatically.")
     return dict(result,answer="API verified",verified=True)
+
+
+class _LocalCheck(d.Server):
+    """Local fixture for diagnostics. It cannot create a billing client."""
+    def client(self,rid):
+        return self
+
+    def finish(self,rid,state):
+        pass
+
+    def desktop_response(self,compact,body,begin,write):
+        if compact:
+            raise L.PluginError("Unexpected compaction in a clean diagnostic.")
+        begin("text/event-stream")
+        def event(name,**values):
+            write(b"event: "+name.encode()+b"\ndata: "+L.encode(dict(type=name,**values))+b"\n\n")
+        event("response.created",response={"id":"resp_local","object":"response"})
+        event("response.output_item.done",item={"type":"message","id":"msg_local","role":"assistant",
+              "phase":"final_answer","content":[{"type":"output_text","text":"LOCAL_DIAGNOSTIC"}]})
+        event("response.completed",response={"id":"resp_local","status":"completed","output":[]})
+
+
+def diagnose():
+    """Test the same CLI and project folder without a credential or model request."""
+    result={"projectApiRequests":0,"test":"local fixture","tls":"not checked",
+            "folder":"pending","localStart":False,"localResume":False}
+    try:
+        with exclusive("diagnosis"):
+            result["folder"]="OK"
+            with _LocalCheck((d.LOOPBACK,0),d.Handler) as server, tempfile.TemporaryDirectory(
+                    prefix="check-",dir=ROOT,ignore_cleanup_errors=True) as tmp:
+                server.native_models=frozenset((d.MODEL,))
+                listener=threading.Thread(target=server.serve_forever,kwargs={"poll_interval":0.05},daemon=True)
+                listener.start()
+                try:
+                    session=None
+                    for name in ("localStart","localResume"):
+                        args,env=worker(server,session,False)
+                        env.update(CODEX_HOME=tmp,CODEX_SQLITE_HOME=tmp)
+                        session,answer=collect(args,env,"Local diagnostic",session)
+                        result[name]=answer=="LOCAL_DIAGNOSTIC"
+                finally:
+                    server.shutdown()
+                    listener.join()
+    except L.PluginError as exc:
+        result["error"]=str(exc)
+    except OSError:
+        result["error"]="Cannot access the local session folder or connector."
+    # TLS handshake only. Do not send HTTP headers, API keys, prompts or files.
+    conn=http.client.HTTPSConnection("api.openai.com",timeout=8)
+    try:
+        conn.connect()
+        result["tls"]="OK"
+    except ssl.SSLError:
+        result["tls"]="certificate or TLS error"
+    except OSError:
+        result["tls"]="unavailable"
+    finally:
+        conn.close()
+    return result
 
 
 def mode(enabled):
@@ -301,6 +413,8 @@ def command(op):
         return mode(op=="remote-on")
     if op=="remote-check":
         return verify_api()
+    if op=="remote-diagnose":
+        return diagnose()
     if op=="remote-settings":
         url=chat_link(os.getenv("CODEX_THREAD_ID"))
         result={"answer":"Open API in Codex from Windows Start on the controlling PC. Paste the paired chat link and press Enter."}

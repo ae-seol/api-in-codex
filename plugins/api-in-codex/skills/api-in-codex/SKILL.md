@@ -25,6 +25,7 @@ If the user's setup draft includes a matching short "current:" marker, pass the 
 
 ## Chat mode
 
+- Only for an explicit remote troubleshooting request, use the remote-diagnose action. It checks a local simulated CLI conversation and an unauthenticated TLS handshake to api.openai.com. Report the individual checks. It does not verify a key or make a model request. Never bypass host permissions or automatically retry a paid call.
 - For remote settings or a request to open configuration on the controlling PC, use the remote-settings action. Share the returned chat link and Windows Start menu instruction. On Linux this also handles a bare mention.
 - `remote status` calls `remote-status`. Report version, key availability, CLI, active state and last successful API receipt without calling the project API.
 - `remote new` calls `remote-new` once to create a blank conversation. Return the startLink as a clickable Markdown link to start API mode, plus the plain link and ID as fallbacks. No history is copied. The user must send the activation draft in the new chat.

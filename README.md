@@ -4,7 +4,7 @@ Open a local API desktop or a paired computer's chat in an official Windows desk
 
 [한국어 사용법](README.ko.md)
 
-**0.13.2** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
+**0.13.3** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
 
 ## Run
 
@@ -79,6 +79,7 @@ For a headless host, a secret manager can supply `API_IN_CODEX_SERVER_KEY` to th
 | In the connected chat | Result |
 | --- | --- |
 | `@API in Codex remote status` | Check key presence without a project API call. |
+| `@API in Codex remote diagnose` | Test the folder, a simulated local CLI session and TLS connectivity. This sends no model requests. |
 | `@API in Codex remote on` | Activate text relay for this chat and working directory. |
 | `API off` | Stop forwarding future requests. |
 | `@API in Codex remote check` | Run one paid test with a random confirmation in an empty folder. |
