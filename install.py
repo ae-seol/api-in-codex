@@ -20,6 +20,7 @@ SELECTOR = "api-in-codex@" + MARKET
 META = Path(".agents/plugins/marketplace.json")
 PLUGIN = ".codex-plugin/plugin.json"
 FILES = (PLUGIN, "api_in_codex.py", "ledger.py", "openai_api.py", "artifacts.py",
+         "compact.py", "model_catalog.py", "updater.py", "vision.py",
          "API in Codex.exe", "ApiInCodexHost.exe", "assets/app.svg",
          "skills/api-in-codex/SKILL.md", "skills/api-in-codex/agents/openai.yaml",
          "skills/api-in-codex-setup/SKILL.md", "skills/api-in-codex-setup/agents/openai.yaml")
@@ -92,7 +93,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.5.1":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.6.0":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint

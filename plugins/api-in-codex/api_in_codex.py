@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -11,23 +12,28 @@ from datetime import datetime, timedelta, timezone
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT))
 import ledger as L
+import compact
+import updater
+import vision
 from ledger import PluginError
-from openai_api import Client, explain, payload, usage_summary
+from openai_api import Client, explain, payload, usage_summary, visible_items
 from artifacts import collect
 
 ID=re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
 TAG=re.compile(r"^\s*(?:\[[\@\$]?api[ _-]*in[ _-]*codex\]\((?:plugin|skill)://(?:api-in-codex|[^)\s]*/api-in-codex)(?:[@/#?:][^)\s]*)?\)|[@$]api[ _-]*in[ _-]*codex)(?=$|\s|[:,，])[\s:,，]*",re.I)
 COMMANDS = {"setup":"setup", "settings":"setup", "connect":"setup", "status":"status",
             "connection status":"status", "check status":"status",
-            "usage":"status", "help":"help", "on":"help", "off":"help"}
+            "update":"update", "compact":"compact", "usage":"status", "help":"help", "on":"help", "off":"help"}
 # Keep older localized control words out of the paid prompt path after an upgrade.
 COMMANDS.update({"\uc124\uc815": "setup", "\uc5f0\uacb0": "setup",
                  "\uc0c1\ud0dc": "status", "\uc794\uc561": "status",
                  "\uc0ac\uc6a9\ub7c9": "status", "\ub3c4\uc6c0\ub9d0": "help"})
-HELP = "@API in Codex · setup | status | <prompt> | /one <prompt>"
+HELP = "@API in Codex · setup | status | compact | update | /one | /image | <prompt>"
 
 
 def classify(text):
+    if text.startswith("# Files mentioned by the user:") and "\n## My request:\n" in text:
+        text = text.partition("\n## My request:\n")[2].strip()
     match = TAG.match(text)
     if not match:
         return "skip", text
@@ -39,6 +45,8 @@ def classify(text):
         return command, ""
     if re.match(r"^/one(?:\s|$)", q):
         return ("one", q[4:].strip()) if q[4:].strip() else ("help", "")
+    if re.match(r"^/image(?:\s|$)", q):
+        return ("image", q[6:].strip()) if q[6:].strip() else ("help", "")
     return "ask", q
 
 
@@ -124,7 +132,7 @@ def dialogue(rows):
     for role,text,_,_ in rows[:-1]:
         if role=="user":
             kind,q=classify(text)
-            skip_answer=kind not in ("ask","one","skip") or text.lower() in ("/off","/status")
+            skip_answer=kind not in ("ask","one","image","skip") or text.lower() in ("/off","/status")
             if skip_answer:
                 continue
             text=q
@@ -151,26 +159,67 @@ def setup():
     return "API · settings closed"
 
 
-def ask(messages, rid, settings, workdir):
-    tier = settings["service_tier"]
-    body = payload(messages, settings["model"], service_tier=tier, effort=settings["effort"])
-    client = Client(L.begin(rid, settings["revision"]))
+def ask(messages, rid, settings, workdir, plan=None, images=None):
+    tier, model, revision = settings["service_tier"], settings["model"], settings["revision"]
+    kwargs = {"service_tier":tier, "effort":settings["effort"], "images":images}
+    manual = plan and plan["manual"]
+    # Validate all newly submitted text, including this prompt, before a paid call.
+    if plan:
+        if plan["delta"]:
+            visible_items(plan["delta"])
+        if not manual:
+            payload(messages[-1:], model, service_tier=tier, effort=settings["effort"])
+    else:
+        body = payload(messages, model, **kwargs)
+    client = Client(L.begin(rid, revision))
+    compaction_usage = None
     try:
+        if plan:
+            window, delta = plan["window"], plan["delta"]
+            history = messages if manual else messages[:-1]
+            if plan["compress"]:
+                result = client.compact(model, window, delta)
+                compaction_usage = usage_summary(result)
+                # Never trim or reinterpret the canonical window from /responses/compact.
+                window, delta = result["output"], []
+                compact.remember(plan, history, window, revision)
+            elif plan["first"]:
+                # A new thread has no prefix. Its second prompt must not trigger a compaction.
+                compact.remember(plan, [], [], revision)
+            if manual:
+                L.finish(rid, "done", compaction_usage)
+                return {"answer":"API · compacted", "summary":"Compact · " + compaction_usage}
+            body = payload(delta + messages[-1:], model, window=window, **kwargs)
         response = client.response(body)
-    except Exception:
-        L.finish(rid, "error")
+    except Exception as exc:
+        L.finish(rid, "error", compaction_usage)
+        error = str(exc) if isinstance(exc, PluginError) else "Request failed · no retry"
+        if plan and "context_length_exceeded" in error and not plan["compress"]:
+            raise PluginError("Context full · " + compact.SUGGEST) from None
+        if compaction_usage:
+            return {"error": error, "summary": "Compact · " + compaction_usage}
+        if plan and plan["compress"]:
+            raise PluginError("Compact failed · " + error) from None
         raise
     summary = usage_summary(response)
+    if compaction_usage:
+        summary += "\nCompact · " + compaction_usage
     status = response.get("status") or "unknown"
-    # Record the API result independently of local download success.
     L.finish(rid, "done" if status == "completed" else "partial", summary)
-    report = {"status": status, "summary": summary}
+    report = {"status":status, "summary":summary}
     if response.get("error") or status == "failed":
         report["error"] = explain(None, response.get("error"))
     try:
         report.update(collect(response, client, workdir))
     except Exception:
-        report["warnings"] = ["The API responded but the output could not be processed. No automatic retry."]
+        report["warnings"] = ["Could not save all results · no retry"]
+    if plan and status == "completed":
+        try:
+            notice = compact.recommend(plan, model, response, revision)
+            if notice:
+                report["warnings"].append(notice)
+        except Exception:
+            report["warnings"].append("Context estimate unavailable")
     actual = response.get("service_tier")
     if actual == "priority":
         actual = "fast"
@@ -187,50 +236,88 @@ def ask(messages, rid, settings, workdir):
 def status(s):
     if not s["ready"]:
         return {"answer": "API · key required · @API in Codex setup"}
-    scope = "prompt" if s["history"] == "single" else "thread"
+    scope = {"single":"prompt", "all":"thread", "full":"full"}[s["history"]]
     speed = L.SPEEDS[s["service_tier"]].lower()
-    out = {"answer": f"{s['model']} · speed={speed} · effort={s['effort']} · ctx={scope}"}
+    out = {"answer": f"{s['model']} · speed={speed} · effort={s['effort']} · ctx={scope} · img={s['images']}"}
+    if s["history"] == "all":
+        out["notice"] = "Legacy context · save Full to enable compaction"
     if s["summary"].startswith(("Input ", "Token usage")):
         out["summary"] = "Last · " + s["summary"]
     return out
 
 
-def current():
+def current(preview=False):
     thread = os.environ.get("CODEX_THREAD_ID", "")
-    rows = load_visible(find_session(thread), thread)
+    path = find_session(thread)
+    rows = load_visible(path, thread)
     _, text, turn, item = rows[-1]
     kind, q = classify(text)
     if kind == "skip":
         raise PluginError("Nothing was sent. " + HELP)
+    if kind == "update":
+        return {"answer":"API · updating"} if preview else updater.update()
     if kind == "help":
-        return {"answer": HELP}
+        return {"answer":HELP}
     s = L.state()
     if kind == "status" or (kind == "open" and s["ready"]):
         return status(s)
     if kind == "setup" or not s["ready"]:
-        reply = {"answer": setup()}
-        if kind in ("ask", "one"):
+        if preview:
+            return {"answer":"API · setup"}
+        reply = {"answer":setup()}
+        if kind in ("ask", "one", "image", "compact"):
             reply["notice"] = "No prompt sent · save key first"
         return reply
-    messages = dialogue(rows) if kind == "ask" and s["history"] == "all" else []
-    messages.append({"role":"user", "content":q})
-    return ask(messages, thread + "/" + turn + "/" + (item or L.digest(text)), s, Path.cwd())
+    manual = kind == "compact"
+    if manual and s["history"] != "full":
+        return {"answer":"API · save Full in settings first"}
+    include = kind != "one" and s["history"] in ("all", "full")
+    messages = dialogue(rows) if include else []
+    plan = None
+    if include and s["history"] == "full":
+        plan = compact.prepare(messages, thread, s, manual)
+        if manual and not plan["compress"]:
+            return {"answer":"API · nothing new to compact"}
+    sources = [] if manual else vision.select(path, thread, turn, item, s["images"], kind == "image")
+    if preview:
+        phase = ("compacting" if manual else "compacting + sending") if plan and plan["compress"] else (
+            "sending · thread" if include else "sending · prompt")
+        return {"answer":"API · " + phase + (f" · images={len(sources)}" if sources else "")}
+    if not manual:
+        messages.append({"role":"user","content":q})
+    images = vision.encode_images(sources)
+    result = ask(messages, thread + "/" + turn + "/" + (item or L.digest(text)),
+                 s, Path.cwd(), plan, images)
+    if s["images"] != "off" and result.get("files"):
+        try:
+            vision.remember_output(thread, turn, result["files"], s["revision"])
+        except (OSError, PluginError, sqlite3.Error):
+            result["warnings"].append("Image reference unavailable · reattach for follow-up")
+    return result
 
 
 def main():
     op = sys.argv[1] if len(sys.argv) == 2 else "help"
     try:
-        if op == "current":
-            out = current()
+        if op in ("current", "preview"):
+            out = current(preview=op == "preview")
+        elif op == "update":
+            out = updater.update()
         elif op == "connect":
-            out = {"answer": setup()}
+            out = {"answer":setup()}
         elif op == "status":
             out = status(L.state())
         elif op == "preferences":
             data = json.loads(sys.stdin.buffer.read(16384).decode("utf-8-sig"))
-            out = L.state() if data.get("action") == "read" else L.preferences(data)
+            action = data.get("action")
+            if action == "models":
+                out = L.refresh_models(data, lambda key: Client(key).models())
+            else:
+                if action != "read":
+                    L.preferences(data)
+                out = L.settings_view()
         else:
-            out = {"answer": HELP}
+            out = {"answer":HELP}
     except PluginError as exc:
         out = {"error": str(exc)}
     except Exception:

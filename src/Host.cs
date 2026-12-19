@@ -51,7 +51,7 @@ internal static class Host {
             string action=args[0];
             bool setup=action=="install" || action=="install-quiet";
             bool maintenance=setup || action=="verify" || action=="remove";
-            if(!maintenance && action!="current" && action!="setup" && action!="status")
+            if(!maintenance && action!="current" && action!="preview" && action!="update" && action!="setup" && action!="status")
                 throw new Exception("Unsupported command.");
             string root=AppDomain.CurrentDomain.BaseDirectory;
             string script=maintenance?Path.GetFullPath(Path.Combine(root,@"..\..\install.py")):Path.Combine(root,"api_in_codex.py");

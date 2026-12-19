@@ -1,27 +1,30 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="API in Codex Settings" Width="464" SizeToContent="Height" ResizeMode="NoResize"
-        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13"
-        Background="#FFFFFF" Foreground="#172927" UseLayoutRounding="True"
-        TextOptions.TextFormattingMode="Display">
+        Title="API in Codex Settings" Width="448" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStyle="None" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13"
+        Foreground="Black" Background="White" BorderBrush="Black" BorderThickness="1"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale">
   <Window.Resources>
     <Style TargetType="Button">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Foreground" Value="Black"/>
+      <Setter Property="BorderBrush" Value="Black"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="12,6"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Foreground" Value="#40504F"/>
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Padding" Value="18,9"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="face" Background="{TemplateBinding Background}" CornerRadius="7"
-                    Padding="{TemplateBinding Padding}">
+            <Border x:Name="face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="face" Property="Opacity" Value=".78"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="face" Property="Opacity" Value=".6"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="TextElement.FontWeight" Value="Bold"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="face" Property="Opacity" Value=".65"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="face" Property="Opacity" Value=".4"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="face" Property="Opacity" Value=".35"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="face" Property="Opacity" Value=".7"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -29,25 +32,26 @@
     </Style>
     <Style TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Foreground" Value="#465756"/>
+      <Setter Property="Foreground" Value="Black"/>
+      <Setter Property="FontSize" Value="12.5"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="pick" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                    CornerRadius="6" Height="34" Margin="1">
+            <Border x:Name="pick" Background="White" BorderBrush="#BEBEBE" BorderThickness="1" Height="35" Margin="0,0,-1,0">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="pick" Property="Background" Value="#E6EFEC"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="pick" Property="Background" Value="#EFEFEF"/></Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="pick" Property="Background" Value="White"/>
-                <Setter TargetName="pick" Property="BorderBrush" Value="#C7D7D1"/>
-                <Setter Property="Foreground" Value="#006C51"/>
+                <Setter Property="Panel.ZIndex" Value="1"/>
+                <Setter TargetName="pick" Property="Background" Value="Black"/>
+                <Setter TargetName="pick" Property="BorderBrush" Value="Black"/>
+                <Setter Property="Foreground" Value="White"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="pick" Property="BorderBrush" Value="#087E60"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="pick" Property="BorderBrush" Value="#777777"/></Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value=".48"/>
+                <Setter Property="Foreground" Value="#969696"/>
                 <Setter Property="Cursor" Value="Arrow"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -55,104 +59,165 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style TargetType="UniformGrid">
+      <Setter Property="Rows" Value="1"/>
+      <Setter Property="Margin" Value="0,0,1,0"/>
+    </Style>
     <Style x:Key="label" TargetType="TextBlock">
-      <Setter Property="Margin" Value="0,13,0,6"/>
+      <Setter Property="Margin" Value="0,14,0,6"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="Black"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border Name="row" Background="White" Padding="12,8">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter TargetName="row" Property="Background" Value="#EEEEEE"/>
+              </Trigger>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter Property="Foreground" Value="White"/>
+                <Setter TargetName="row" Property="Background" Value="Black"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Focusable="False" ClickMode="Press" Cursor="Hand"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border Name="field" Background="White" BorderBrush="#999999" BorderThickness="1"/>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="Black"/></Trigger>
+                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="Black"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <TextBlock IsHitTestVisible="False" Margin="12,0,36,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                         Text="{Binding SelectedItem, RelativeSource={RelativeSource TemplatedParent}}"/>
+              <Path IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
+                    Stroke="Black" StrokeThickness="1.5" Data="M0 0 L5 5 L10 0"/>
+              <Popup Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
+                <Border Background="White" BorderBrush="Black" BorderThickness="1" MaxHeight="238"
+                        MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
+
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-  <StackPanel Background="White">
-    <StackPanel Margin="24,18,24,16">
-      <Grid Margin="0,0,0,7">
+    <StackPanel Background="White">
+      <Grid Name="TitleBar" Background="White" Margin="24,20,18,6">
         <StackPanel Orientation="Horizontal">
-          <Border CornerRadius="9" Background="#0A463B" Width="35" Height="35">
-            <Path Stroke="#B6F9CE" StrokeThickness="2.1" StrokeStartLineCap="Round"
-                  StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                  VerticalAlignment="Center" HorizontalAlignment="Center"
-                  Data="M1,4 L19,4 L15,0 M19,12 L1,12 L5,16"/>
-          </Border>
-          <TextBlock Text="API in Codex" FontSize="22" FontWeight="SemiBold" Margin="11,0,0,0" VerticalAlignment="Center"/>
+          <Viewbox Width="36" Height="36">
+            <Canvas Width="48" Height="48" Background="Black">
+              <Path Stroke="White" StrokeThickness="4" StrokeStartLineCap="Square" StrokeEndLineCap="Square"
+                    StrokeLineJoin="Miter" Data="M12 37 V19 L24 9 L36 19 L24 29 L13 20 M24 12 V39"/>
+            </Canvas>
+          </Viewbox>
+          <TextBlock Text="API in Codex" FontSize="21" FontWeight="SemiBold" Margin="11,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Ellipse Name="Dot" Fill="#91A19E" Width="7" Height="7" Margin="0,1,7,0"/>
-          <TextBlock Name="Status" Text="No key saved" FontSize="12" Foreground="#576663"/>
-        </StackPanel>
+        <Button Name="CloseWindow" HorizontalAlignment="Right" Width="32" Height="32" Padding="0" ToolTip="Close" AutomationProperties.Name="Close">
+          <Path Stroke="Black" StrokeThickness="1.5" Data="M0 0L12 12M12 0L0 12"/>
+        </Button>
       </Grid>
-      <Grid>
-        <TextBlock Text="Project API key" Style="{StaticResource label}"/>
-        <Button Name="Forget" Margin="0,12,0,5" Padding="2" Foreground="#A44537"
-                FontSize="12" HorizontalAlignment="Right" Content="Remove key" Visibility="Collapsed"/>
-      </Grid>
-      <Border CornerRadius="7" BorderThickness="1" Padding="11,0" Height="41">
-        <Border.Style>
-          <Style TargetType="Border">
-            <Setter Property="BorderBrush" Value="#C5D1CE"/>
-            <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True">
-              <Setter Property="BorderBrush" Value="#087E60"/>
-            </Trigger></Style.Triggers>
-          </Style>
-        </Border.Style>
+      <StackPanel Margin="24,2,24,20">
         <Grid>
-          <TextBlock Name="Hint" Foreground="#71817F" VerticalAlignment="Center"
-                     Text="sk-proj-…" IsHitTestVisible="False"/>
-          <PasswordBox Name="Secret" MaxLength="488" Background="Transparent" BorderThickness="0"
-                       VerticalContentAlignment="Center" FontSize="14" AutomationProperties.Name="Project API key"/>
+          <TextBlock Text="API key" Style="{StaticResource label}"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,13,0,6">
+            <TextBlock Name="Status" Text="Local" Foreground="#555555" FontSize="12" VerticalAlignment="Center"/>
+            <Button Name="Forget" Padding="0" Margin="12,0,0,0" FontSize="12" Content="Remove" Visibility="Collapsed"/>
+          </StackPanel>
         </Grid>
-      </Border>
-      <TextBlock Foreground="#60716D" FontSize="12" Margin="0,6,0,0" Text="Encrypted on this device with your Windows account."/>
-      <TextBlock Text="Model" Style="{StaticResource label}"/>
-      <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
-        <UniformGrid Rows="1">
-          <RadioButton Name="Sol" GroupName="Model" Content="GPT-6.2 Sol" IsChecked="True"/>
-          <RadioButton Name="Astra" GroupName="Model" Content="GPT-6.2 Astra"/>
-          <RadioButton Name="NewAstra" GroupName="Model" Content="GPT-6.3 Astra"/>
-        </UniformGrid>
-      </Border>
-      <TextBlock Text="Speed" Style="{StaticResource label}"/>
-      <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
-        <UniformGrid Name="Speed" Rows="1">
+        <Border BorderThickness="1" Height="37" Padding="11,0">
+          <Border.Style>
+            <Style TargetType="Border">
+              <Setter Property="BorderBrush" Value="#999999"/>
+              <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="Black"/></Trigger>
+              </Style.Triggers>
+            </Style>
+          </Border.Style>
+          <Grid>
+            <TextBlock Name="Hint" Foreground="#666666" VerticalAlignment="Center" Text="sk-proj-…" IsHitTestVisible="False"/>
+            <PasswordBox Name="Secret" MaxLength="488" Background="Transparent" BorderThickness="0" FocusVisualStyle="{x:Null}"
+                         CaretBrush="Black" SelectionBrush="Black" VerticalContentAlignment="Center" FontSize="14" AutomationProperties.Name="Project API key"/>
+          </Grid>
+        </Border>
+        <Grid>
+          <TextBlock Text="Model" Style="{StaticResource label}"/>
+          <TextBlock Name="ModelStatus" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,9,0,0"
+                     Foreground="#555555" FontSize="12"/>
+        </Grid>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
+          <ComboBox Name="Models" Height="37" AutomationProperties.Name="GPT model"/>
+          <Button Name="Refresh" Grid.Column="1" BorderBrush="#999999" BorderThickness="1" Margin="7,0,0,0"
+                  Padding="0" ToolTip="Refresh GPT models" AutomationProperties.Name="Refresh GPT models">
+            <Path Stroke="Black" StrokeThickness="1.5" Data="M15 6 A7 7 0 1 0 15 11 M15 1 V6 H10"/>
+          </Button>
+        </Grid>
+        <TextBlock Text="Speed" Style="{StaticResource label}"/>
+        <UniformGrid Name="Speed">
           <RadioButton Name="Standard" GroupName="Speed" Tag="default" Content="Standard" IsChecked="True"/>
-          <RadioButton Name="Fast" GroupName="Speed" Tag="fast" Content="Fast"/>
-          <RadioButton Name="Ultrafast" GroupName="Speed" Tag="ultrafast" Content="Ultrafast"
-                       ToolTipService.ShowOnDisabled="True"/>
+          <RadioButton Name="Fast" GroupName="Speed" Tag="fast" Content="Fast" ToolTip="Higher cost per token" ToolTipService.ShowOnDisabled="True"/>
+          <RadioButton Name="Ultrafast" GroupName="Speed" Tag="ultrafast" Content="Ultrafast" ToolTip="Highest cost per token" ToolTipService.ShowOnDisabled="True"/>
         </UniformGrid>
-      </Border>
-      <TextBlock Name="SpeedNote" Foreground="#536560" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"
-                 Text="Fast and Ultrafast cost more per token."/>
-      <TextBlock Text="Reasoning effort" Style="{StaticResource label}"/>
-      <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
-        <UniformGrid Name="Effort" Rows="1">
-          <RadioButton Name="DefaultEffort" GroupName="Effort" Tag="default" Content="Default" IsChecked="True"
-                       ToolTip="Use the model's default reasoning effort."/>
+        <TextBlock Text="Reasoning effort" Style="{StaticResource label}"/>
+        <UniformGrid Name="Effort">
+          <RadioButton Name="DefaultEffort" GroupName="Effort" Tag="default" Content="Default" IsChecked="True"/>
           <RadioButton Name="Low" GroupName="Effort" Tag="low" Content="Low"/>
           <RadioButton Name="Medium" GroupName="Effort" Tag="medium" Content="Medium"/>
           <RadioButton Name="High" GroupName="Effort" Tag="high" Content="High"/>
           <RadioButton Name="XHigh" GroupName="Effort" Tag="xhigh" Content="X-High"/>
           <RadioButton Name="Max" GroupName="Effort" Tag="max" Content="Max"/>
         </UniformGrid>
-      </Border>
-      <TextBlock Foreground="#536560" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"
-                 Text="Higher effort can take longer and use more tokens."/>
-      <TextBlock Text="Context" Style="{StaticResource label}"/>
-      <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
-        <UniformGrid Rows="1">
-          <RadioButton Name="Single" GroupName="Scope" Content="Current prompt" IsChecked="True"/>
-          <RadioButton Name="All" GroupName="Scope" Content="Full conversation" ToolTip="Send the visible user prompts and final replies in this thread."/>
+        <Grid>
+          <TextBlock Text="Context" Style="{StaticResource label}"/>
+          <TextBlock Name="FullNote" Foreground="#555555" Text="Paid first compaction" FontSize="12" Visibility="Collapsed"
+                     Margin="0,8,0,0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+        </Grid>
+        <UniformGrid Name="Scope">
+          <RadioButton Name="Single" GroupName="Scope" Tag="single" Content="Prompt only" IsChecked="True" ToolTip="Send only this prompt"/>
+          <RadioButton Name="All" GroupName="Scope" Tag="full" Content="Full" ToolTip="Send earlier visible chat text for paid compaction once per thread and model. Reuse it with newer messages."/>
         </UniformGrid>
+        <TextBlock Text="Images" Style="{StaticResource label}"/>
+        <UniformGrid Name="Images">
+          <RadioButton Name="Off" GroupName="Images" Tag="off" Content="Off" IsChecked="True" ToolTip="Text only"/>
+          <RadioButton Name="OnRequest" GroupName="Images" Tag="request" Content="On request" ToolTip="Use /image to send the attached images or the latest available image. Image input is billed."/>
+          <RadioButton Name="Attached" GroupName="Images" Tag="attached" Content="Attached" ToolTip="Send images attached to this prompt. Image input is billed."/>
+        </UniformGrid>
+        <TextBlock Name="Problem" Margin="0,12,0,0" Visibility="Collapsed" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      </StackPanel>
+      <Border BorderBrush="#CCCCCC" BorderThickness="0,1,0,0" Padding="24,14">
+        <Grid>
+          <TextBlock Name="Version" VerticalAlignment="Center" Foreground="#555555" FontSize="12" FontFamily="Consolas"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Name="Cancel" IsCancel="True" Content="Cancel" Width="82" Height="36" Margin="0,0,8,0"/>
+            <Button Name="Save" IsDefault="True" Content="Save" Width="90" Height="36" Foreground="White" Background="Black"/>
+          </StackPanel>
+        </Grid>
       </Border>
-      <TextBlock Name="ScopeNote" Foreground="#536560" FontSize="12" Margin="0,9,0,0" TextWrapping="Wrap"
-                 Text="Only your current prompt is sent to OpenAI."/>
-      <TextBlock Name="Problem" Foreground="#AF351F" Margin="0,10,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
     </StackPanel>
-    <Border BorderBrush="#E3EBE8" BorderThickness="0,1,0,0" Padding="26,14" Background="#F8FAF9">
-      <Grid>
-        <TextBlock VerticalAlignment="Center" Foreground="#62716E" Text="Saving uses no API tokens." FontSize="12"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button Name="Cancel" IsCancel="True" Content="Cancel" Margin="0,0,6,0"/>
-          <Button Name="Save" IsDefault="True" Content="Save" Width="84" Foreground="White" Background="#087559"/>
-        </StackPanel>
-      </Grid>
-    </Border>
-  </StackPanel>
   </ScrollViewer>
 </Window>

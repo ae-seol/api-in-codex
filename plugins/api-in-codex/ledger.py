@@ -11,12 +11,12 @@ from pathlib import Path
 import re
 import sqlite3
 import time
+import model_catalog as catalog
 
 HOME = Path(os.environ["LOCALAPPDATA"]) / "API in Codex"
-MODELS = ("gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-astra")
+MODELS = catalog.FALLBACK
 SPEEDS = {"default": "Standard", "fast": "Fast", "ultrafast": "Ultrafast"}
-EFFORTS = ("default", "low", "medium", "high", "xhigh", "max")
-ULTRAFAST_MODELS = ("gpt-6.2-sol", "gpt-6.2-astra")
+KEY_PATTERN = re.compile(r"sk-proj-[A-Za-z0-9_-]{16,480}")
 SECRET = re.compile(r"(?i)\b(?:sk-[\w-]{15,}|gh[pousr]_[\w-]{20,}|Bearer\s+[\w.-]{16,}|AKIA[A-Z0-9]{16}|-----BEGIN [^-\r\n]*PRIVATE KEY-----)")
 
 
@@ -25,12 +25,13 @@ class PluginError(Exception):
 
 
 def validate_processing(model, service_tier, effort):
-    if model not in MODELS or not isinstance(service_tier, str) or service_tier not in SPEEDS:
-        raise PluginError("Invalid model or speed.")
-    if service_tier == "ultrafast" and model not in ULTRAFAST_MODELS:
-        raise PluginError("Ultrafast unavailable for this model.")
-    if effort not in EFFORTS:
-        raise PluginError("Invalid reasoning effort.")
+    if not catalog.supported(model):
+        raise PluginError("Invalid GPT model.")
+    choices = catalog.options(model)
+    if service_tier not in choices["speeds"]:
+        raise PluginError("Speed unavailable for this model.")
+    if effort not in choices["efforts"]:
+        raise PluginError("Effort unavailable for this model.")
 
 
 class Blob(ct.Structure):
@@ -113,6 +114,7 @@ def _state(con):
         "service_tier": cfg.get("service_tier", "default"),
         "effort": cfg.get("effort", "default"),
         "history": cfg.get("history", old.get("history", "single")),
+        "images": cfg.get("images", "off"),
         "summary": summary,
     }
 
@@ -120,6 +122,42 @@ def _state(con):
 def state():
     with db() as con:
         return _state(con)
+
+
+def settings_view():
+    with db() as con:
+        s = _state(con)
+        ids = json.loads(get(con, "model_ids", "[]"))
+        return dict(s, models=catalog.menu(ids, s["model"]), cached=bool(ids))
+
+
+def refresh_models(data, fetch):
+    """A new key stays ephemeral until Save. Never hold SQLite open during I/O."""
+    provided = str(data.get("key", "")).strip()
+    with db() as con:
+        s = _state(con)
+        if data.get("revision") != s["revision"]:
+            raise PluginError("Reopen settings.")
+        if provided:
+            if not KEY_PATTERN.fullmatch(provided):
+                raise PluginError("Check project key.")
+            key = provided
+        elif s["key"]:
+            key = protect(get(con, "key"), True).decode("ascii")
+        else:
+            raise PluginError("Enter a project key.")
+    try:
+        ids = catalog.discover(fetch(key))
+    finally:
+        del key
+    if not ids:
+        raise PluginError("No GPT models found.")
+    with db() as con:
+        if _state(con)["revision"] != s["revision"]:
+            raise PluginError("Reopen settings.")
+        if not provided:
+            put(con, "model_ids", encode(ids))
+    return {"models": catalog.menu(ids, s["model"]), "listed": ids}
 
 
 def preferences(data):
@@ -139,18 +177,25 @@ def preferences(data):
             tier = data.get("service_tier", s["service_tier"])
             effort = data.get("effort", s["effort"])
             validate_processing(model, tier, effort)
-            if data.get("history") not in ("all", "single"):
+            if data.get("history") not in ("all", "single", "full"):
                 raise PluginError("Invalid context.")
+            images = data.get("images", s["images"])
+            if images not in ("off", "request", "attached"):
+                raise PluginError("Invalid image setting.")
             key = str(data.get("key", "")).strip()
             if key:
-                if not re.fullmatch(r"sk-proj-[A-Za-z0-9_-]{16,480}", key):
+                if not KEY_PATTERN.fullmatch(key):
                     raise PluginError("Enter a project key starting with sk-proj-. Admin keys are not supported.")
                 put(con, "key", protect(key.encode("ascii")))
                 put(con, "last_tokens", None)
+                put(con, "model_ids", None)
+                con.execute("DELETE FROM kv WHERE name LIKE 'window:%' OR name LIKE 'trend:%'")
             elif not s["key"]:
                 raise PluginError("Enter a project API key.")
+            if key or images == "off":
+                con.execute("DELETE FROM kv WHERE name LIKE 'image:%'")
             put(con, "settings_v1", encode(dict(model=model, history=data["history"],
-                                               service_tier=tier, effort=effort)))
+                                               service_tier=tier, effort=effort, images=images)))
             con.execute("DELETE FROM kv WHERE name LIKE 'mode:%' OR name IN ('settings','reply')")
         else:
             raise PluginError("Unknown settings action.")

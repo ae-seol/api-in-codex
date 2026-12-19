@@ -1,6 +1,6 @@
 ---
 name: api-in-codex-setup
-description: "Open native API in Codex settings on Windows to manage a key, model, speed, reasoning effort or context."
+description: "Open Windows settings for API in Codex to manage a key, GPT model, speed, effort, context and image input."
 ---
 
 # API in Codex Setup
