@@ -95,9 +95,13 @@ def chat_key():
 
 @contextmanager
 def exclusive(key):
+    if ROOT.parent==L.HOME:
+        L.HOME.mkdir(mode=0o700,parents=True,exist_ok=True)
+        if not host.safe_folder(L.HOME):
+            raise L.PluginError("Check the API settings folder. Do not use a symlink or junction.")
     ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
-    if ROOT.is_symlink() or ROOT.resolve()!=ROOT.absolute():
-        raise L.PluginError("Check the server data folder.")
+    if not host.safe_folder(ROOT):
+        raise L.PluginError("The session directory is inaccessible or redirected. Check the host folder permissions.")
     path=ROOT/(key+".lock")
     if path.is_symlink():
         raise L.PluginError("Invalid session lock.")
@@ -118,7 +122,8 @@ def exclusive(key):
 def worker(server,session,edit):
     profile=ROOT/"codex"
     profile.mkdir(mode=0o700,exist_ok=True)
-    if profile.resolve()!=profile or profile.resolve()==d.HOME or (profile/"config.toml").exists():
+    if (not host.safe_folder(ROOT) or not host.safe_folder(profile) or
+            (d.HOME.is_dir() and profile.samefile(d.HOME)) or (profile/"config.toml").exists()):
         raise L.PluginError("Check the isolated server profile.")
     env=d.window_env(profile,server)
     env.update(CODEX_SQLITE_HOME=str(profile),API_IN_CODEX_WORKER="1")

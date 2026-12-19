@@ -218,6 +218,59 @@ class Remote(unittest.TestCase):
         with L.db() as con:
             self.assertIsNone(L.get(con,"remote:"+server.chat_key()))
 
+    def test_redirected_storage_is_rejected(self):
+        other=self.home/"other"
+        other.mkdir()
+        try:
+            server.ROOT.symlink_to(other,target_is_directory=True)
+        except OSError:
+            if os.name!="nt":
+                raise
+            import _winapi
+            _winapi.CreateJunction(str(other),str(server.ROOT))
+        self.assertFalse(install.host.safe_folder(server.ROOT))
+        with self.assertRaises(L.PluginError):
+            with server.exclusive("redirect"):
+                self.fail("Used redirected storage")
+        self.assertEqual(list(other.iterdir()),[])
+
+    @unittest.skipUnless(os.name=="nt","Windows 8.3 alias")
+    def test_server_mode_with_short_windows_path(self):
+        import ctypes
+        base=self.home/"A long Windows User Profile"
+        base.mkdir()
+        buf=ctypes.create_unicode_buffer(4096)
+        self.assertTrue(ctypes.windll.kernel32.GetShortPathNameW(str(base),buf,len(buf)))
+        short=Path(buf.value)
+        if short==base:
+            short=Path("\\\\?\\"+str(base))
+        self.assertTrue(short.samefile(base))
+        folder=short/"API in Codex"
+        with patch.object(L,"HOME",folder),patch.object(server,"ROOT",folder/"remote"),\
+             patch.object(d,"codex_executable",return_value="codex"):
+            self.assertTrue(server.mode(True)["active"])
+            with server.exclusive("short"),server.RunServer((d.LOOPBACK,0),d.Handler) as listener:
+                _,env=server.worker(listener,None,False)
+                self.assertTrue(Path(env["CODEX_HOME"]).samefile(base/"API in Codex/remote/codex"))
+            self.assertFalse(server.mode(False)["active"])
+
+    def test_one_draft_for_install_and_public_offer(self):
+        import device_keys as k
+        with patch.object(k,"start",return_value="AIC1Q_"+"X"*118):
+            draft=remote.transfer_draft(self.host,self.id,"offer",None,"Fixture",False)
+            self.assertIn("Install.cmd",draft)
+            self.assertIn("remote-offer",draft)
+            self.assertIn("reuse it",draft)
+            self.assertNotIn("sk-proj-",draft)
+        if os.name=="nt":
+            with patch.object(k,"seal",return_value="AIC1C_"+"Y"*200):
+                activation=remote.transfer_draft(self.host,self.id,"approve","public","Fixture",True,True)
+                self.assertIn("remote-on",activation)
+                self.assertIn("remote-accept-test",activation)
+                minimal=remote.transfer_draft(self.host,self.id,"approve","public","Fixture",False)
+                self.assertNotIn("remote-on",minimal)
+                self.assertNotIn("remote-accept-test",minimal)
+
     def test_worker_cannot_request_another_run(self):
         with patch.object(d,"HOME",(server.ROOT/"codex").resolve()),\
                 patch.object(server,"new_chat",side_effect=AssertionError("recursive worker")):

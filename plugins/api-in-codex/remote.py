@@ -175,27 +175,39 @@ def link(device,tid,action):
     return "codex://threads/"+tid+"?"+urlencode(params)
 
 
-def transfer_draft(device,tid,action,reply,name,check):
+def transfer_draft(device,tid,action,reply,name,check,activate=False):
     import device_keys
     if action=="offer":
         request=device_keys.start(device,tid)
-        return (MENTION+" remote offer "+request+
-                "\nUse the installed API in Codex 0.13.1 remote-offer action in THIS chat. "
-                "Use stdin current:"+request[:22]+" to read this public request. Return just the AIC1R_ reply and fingerprint. "
-                "Do not request an API key or open a desktop.")
+        return ("Set up API in Codex on this paired computer. If 0.13.0 or newer is installed, reuse it. "
+                "Otherwise, "+INSTALL+" "
+                "In this same chat, from the original project, run the installed remote-offer action. "
+                "On Windows use ApiInCodexHost.exe. On Linux use python3 -I -B -X utf8 api_in_codex.py. "
+                "Use stdin current:"+request[:22]+" to read this public transfer request: "+request+
+                " . If the marker is unavailable, pass the public request itself on stdin. "
+                "Return only the exact 166-character AIC1R_ response in a code block and the fingerprint. "
+                "If a key already exists, stop without overwriting it. Never reveal credentials.")
     if not host.WINDOWS:
         raise L.PluginError("Use the interactive terminal on the sending computer.")
     safe_label="".join(x for x in name if x.isprintable())[:60]
     label=safe_label+"  ·  Device "+L.digest(device)[:6]
+    if check:
+        label+="\nIncludes one paid verification."
+    if activate:
+        label+="\nStart API mode in this chat after import."
     package=device_keys.seal(device,tid,reply,label)
     command="remote-accept-test" if check else "remote-accept"
     return (MENTION+" "+command+" "+package+"\nUse stdin current:"+package[:22]+" "
             "with the installed "+command+" command in this chat. Return only its status and receipt. "
             "Never display, log or request a key."+
-            (" The import includes one paid API verification. No retries." if check else " No API call."))
+            (" The import includes one paid API verification. No retries." if check else " No API call.")+
+            (" Once imported, if verification did not fail, also run remote-on. In this chat only, "
+             "relay each later ordinary user message once via remote-next. Use remote-next-edit only for "
+             "explicit edits. Include the API receipt. Exclude credentials and setup messages. "
+             "Stop on API off." if activate else ""))
 
 
-def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False):
+def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False,activate=False):
     _,device,_,name,_=entry(ref)
     if pasted:
         if action!="open" and not (action=="run" and isinstance(pasted,str) and "?hostId=" in pasted):
@@ -205,7 +217,7 @@ def launch(ref,tid,action,*,separate=True,pasted=None,reply=None,check=False):
         raise L.PluginError("Select a chat from this remote project.")
     args=[str(native.installed_app())]
     if action in ("offer","approve"):
-        draft=transfer_draft(device,tid,action,reply,name,check)
+        draft=transfer_draft(device,tid,action,reply,name,check,activate)
         url=link(device,tid,"open")+"&"+urlencode({"prompt":draft})
     else:
         url=link(device,tid,action)

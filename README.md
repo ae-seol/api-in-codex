@@ -4,7 +4,7 @@ Open a local API desktop or a paired computer's chat in an official Windows desk
 
 [한국어 사용법](README.ko.md)
 
-**0.13.1** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
+**0.13.2** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
 
 ## Run
 
@@ -34,7 +34,7 @@ To open Settings on the controlling computer while viewing a remote chat, use **
 ## Open a remote chat
 
 1. In Settings, choose **Change → Remote project → View chats**. Pick a conversation and press **Open chat**. The separate Remote window is reused. Clear the checkbox to use the main desktop instead.
-2. Select **Set up server**. Send the draft in the paired chat. Use a key configured on that host or **Share key** below.
+2. For a computer you own, **Share key → Set up and request** combines first installation and the public key request. **Set up server** installs without copying a key.
 3. Choose **Run in this chat**. Append your first question to the activation draft before pressing Send. Afterwards, use ordinary text. **New chat** prepares a request for a blank conversation. Click the returned start link and add your first question to the draft. A first remote message still needs your Send action. An existing active chat can be reopened with **Open chat**.
 4. Type **API off** to stop forwarding. Refreshing a window, closing it, or switching computers does not turn off the chat.
 
@@ -50,8 +50,8 @@ The Remote window uses the [existing paired connection](https://learn.chatgpt.co
 
 ![Device approval](docs/share-key.png)
 
-1. Install this version on both computers. On the sending desktop open **View chats**, select a conversation with the receiving device and choose **Share key → Request code**. Send the public request in that exact chat.
-2. Paste the public `AIC1R_` reply in Settings. Select the optional paid check only if desired. Choose **Review and approve** and compare all four fingerprint groups with the receiver. Verify directly on the receiving device or via an independent trusted channel if there is any doubt. Reject mismatches.
+1. On the sending desktop open **View chats**, select a conversation with the receiving device and choose **Share key → Set up and request**. Send the public request in that exact chat.
+2. Paste the public `AIC1R_` reply in Settings. You can start API mode for this chat at import, request one paid verification, or leave both off. Choose **Review and approve** and compare all four fingerprint groups with the receiver. Verify directly on the receiving device or via an independent trusted channel if there is any doubt. Reject mismatches.
 3. Press **Send** on the encrypted import draft in the same conversation. Codes expire after 45 minutes and an accepted transfer cannot be replayed. A new request supersedes the previous one for that device and thread. Existing keys are never overwritten by this flow.
 4. Each computer keeps an independent copy. On a headless computer the owner can initiate another copy from a private terminal with `python3 -I -B api_in_codex.py share` from the installed plugin folder. Each copy requires approval. No extra Codex pairing is created.
 

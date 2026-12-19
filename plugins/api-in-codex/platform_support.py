@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import getpass
 import os
+import stat
 from pathlib import Path
 import subprocess
 import sys
@@ -10,6 +11,31 @@ import sys
 WINDOWS = sys.platform == "win32"
 MAC = sys.platform == "darwin"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def safe_folder(path):
+    """Check the owned folder, allowing equivalent Windows names for its ancestors."""
+    try:
+        if not path.is_absolute() or path.is_symlink():
+            return False
+        before=path.stat(follow_symlinks=False)
+        if not stat.S_ISDIR(before.st_mode):
+            return False
+        if WINDOWS:
+            # Refuse junctions and symlinks at this component even if they
+            # resolve to the same file. An 8.3 ancestor is not a redirect.
+            if getattr(before,"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                tag=getattr(before,"st_reparse_tag",0)
+                if not tag or tag&0x20000000:
+                    return False
+            if not os.path.samestat(before,path.stat()):
+                return False
+            # Keep using the caller's namespace. Resolving a Windows container
+            # path may produce a device path that is not addressable from it.
+            return True
+        return path.resolve(strict=True)==path.absolute() and before.st_uid==os.getuid()
+    except (OSError,RuntimeError):
+        return False
 
 
 def data_dir():

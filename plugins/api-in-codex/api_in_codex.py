@@ -75,7 +75,8 @@ def preferences(data):
     if action=="remote-open":
         return remote.launch(data.get("ref"),data.get("id"),data.get("intent"),
                              separate=data.get("separate",True) is not False,pasted=data.get("link"),
-                             reply=data.get("reply"),check=data.get("check") is True)
+                             reply=data.get("reply"),check=data.get("check") is True,
+                             activate=data.get("activate") is True)
     if action=="projects":
         return {"projects":projects.choices(native.PROFILE)}
     if action=="folder":

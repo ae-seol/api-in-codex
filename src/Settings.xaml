@@ -124,13 +124,13 @@
         </DockPanel>
         <StackPanel Name="Transfer" Visibility="Collapsed" Margin="0,17,0,0">
           <DockPanel>
-            <Button Name="RequestCode" Content="Request code  ↗" DockPanel.Dock="Right"/>
+            <Button Name="RequestCode" Content="Set up and request  ↗" DockPanel.Dock="Right"/>
             <StackPanel VerticalAlignment="Center">
               <TextBlock Text="Encrypted copy" FontWeight="SemiBold"/>
               <TextBlock Name="TransferDevice" Foreground="{StaticResource Muted}" FontSize="12"/>
             </StackPanel>
           </DockPanel>
-          <TextBlock Text="Send the request in the paired chat. Paste its public reply below, then compare both fingerprints before approving."
+          <TextBlock Text="Send the draft to install the plugin if needed. Paste the public reply, then compare fingerprints before approving."
                      FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="1,7,0,8"/>
           <Border BorderBrush="#D5D5D5" BorderThickness="1" CornerRadius="8" Padding="10,0" Height="34">
             <Grid>
@@ -138,7 +138,8 @@
               <TextBox Name="DeviceReply" MaxLength="256" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" AutomationProperties.Name="Public device reply"/>
             </Grid>
           </Border>
-          <CheckBox Name="VerifyCopy" Content="Verify with one paid API request" FontSize="12" Margin="1,11,0,11"/>
+          <CheckBox Name="StartCopy" Content="Start API mode in this chat after import" FontSize="12" Margin="1,11,0,0"/>
+          <CheckBox Name="VerifyCopy" Content="Verify with one paid API request" FontSize="12" Margin="1,7,0,11"/>
           <Button Name="ApproveKey" Content="Review and approve  ↗" Background="#111111" BorderBrush="#111111" Foreground="White" Height="36"/>
           <TextBlock Text="Permanent copy. Disconnecting does not revoke it. Only approve your own devices."
                      TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}" Margin="1,8,0,0"/>

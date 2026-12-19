@@ -18,6 +18,14 @@ internal sealed partial class Settings {
         remoteChats=Find<ListBox>("RemoteChats");
         remoteLink=Find<TextBox>("RemoteLink");
         deviceReply=Find<TextBox>("DeviceReply");
+        DataObject.AddPastingHandler(deviceReply,(s,e)=>{
+            string text=e.SourceDataObject.GetData(DataFormats.UnicodeText) as string;
+            e.CancelCommand();
+            if(text==null || text.Length>4096 || text.Contains("sk-")){Notice("Paste only a public AIC1R_ reply.",true);return;}
+            var codes=System.Text.RegularExpressions.Regex.Matches(text,@"(?<![a-zA-Z0-9_-])AIC1R_[a-zA-Z0-9_-]{160}(?![a-zA-Z0-9_-])");
+            if(codes.Count!=1){Notice("Paste a single complete public reply.",true);return;}
+            deviceReply.Text=codes[0].Value;Notice("");
+        });
         deviceReply.TextChanged+=(s,e)=>RemoteControls();
         Button("ShareKey").Click+=(s,e)=>ShowTransfer(!sharing);
         Button("RequestCode").Click+=(s,e)=>RemoteAction("offer");
@@ -77,7 +85,7 @@ internal sealed partial class Settings {
     void ShowTransfer(bool show) {
         sharing=show;
         deviceReply.Clear();
-        Find<CheckBox>("VerifyCopy").IsChecked=false;
+        Find<CheckBox>("VerifyCopy").IsChecked=Find<CheckBox>("StartCopy").IsChecked=false;
         Find<StackPanel>("Transfer").Visibility=show?Visibility.Visible:Visibility.Collapsed;
         Button("ShareKey").Content=show?"Cancel":"Share key";
         if(show) {
@@ -102,7 +110,8 @@ internal sealed partial class Settings {
         Button("RemoteNew").IsEnabled=Button("RemoteSetup").IsEnabled=!choosingBusy && !sharing && selected && !link;
         Button("ShareKey").IsEnabled=!choosingBusy && (sharing || (ready && selected && !link));
         Button("ShareKey").ToolTip=ready?"Copy to this paired computer":"Save a project key on this PC first.";
-        deviceReply.IsEnabled=Button("RequestCode").IsEnabled=Find<CheckBox>("VerifyCopy").IsEnabled=!choosingBusy && sharing;
+        deviceReply.IsEnabled=Button("RequestCode").IsEnabled=Find<CheckBox>("VerifyCopy").IsEnabled=
+            Find<CheckBox>("StartCopy").IsEnabled=!choosingBusy && sharing;
         Label("ReplyHint").Visibility=deviceReply.Text.Length==0?Visibility.Visible:Visibility.Hidden;
         Button("ApproveKey").IsEnabled=!choosingBusy && sharing &&
             System.Text.RegularExpressions.Regex.IsMatch(deviceReply.Text.Trim(),@"^AIC1R_[a-zA-Z0-9_-]{160}$");
@@ -151,6 +160,7 @@ internal sealed partial class Settings {
         if(id==null && link.Length==0 || intent!="open" && intent!="run" && link.Length>0)return;
         var request=new {action="remote-open",@ref=Text(remote,"ref"),id=id,intent=intent,link=link,
             reply=intent=="approve"?deviceReply.Text.Trim():null,check=Find<CheckBox>("VerifyCopy").IsChecked==true,
+            activate=Find<CheckBox>("StartCopy").IsChecked==true,
             separate=Find<CheckBox>("SeparateRemote").IsChecked==true};
         choosingBusy=true;RemoteControls();Notice("Opening…");
         try {

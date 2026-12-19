@@ -28,10 +28,10 @@ BINARIES = {
 
 
 def private_dir(path):
-    if not path.is_absolute() or path.is_symlink() or path.resolve()!=path:
+    if not path.is_absolute() or path.is_symlink() or (not host.WINDOWS and path.resolve()!=path):
         raise L.PluginError("Use a fixed local key folder.")
     path.mkdir(mode=0o700,parents=True,exist_ok=True)
-    if path.is_symlink() or path.resolve()!=path.absolute():
+    if not host.safe_folder(path):
         raise L.PluginError("Check the private key folder.")
     if not host.WINDOWS:
         info=path.stat()
@@ -59,7 +59,7 @@ def runtime():
     target=("win-" if host.WINDOWS else "linux-")+(arch or "")
     if target not in BINARIES or ct.sizeof(ct.c_void_p)!=8:
         raise L.PluginError("Key transfer requires 64-bit Windows or Linux on x64 or ARM64.")
-    root=private_dir(L.HOME/"sodium-1.0.22")
+    root=private_dir(private_dir(L.HOME)/"sodium-1.0.22")
     name="libsodium.dll" if host.WINDOWS else "libsodium.so"
     path=root/name
     expected=BINARIES[target]
@@ -80,7 +80,7 @@ def runtime():
                 tmp.replace(dest)
             finally:
                 tmp.unlink(missing_ok=True)
-    if path.is_symlink() or path.resolve()!=path or hashlib.sha256(path.read_bytes()).hexdigest()!=expected:
+    if path.is_symlink() or path.resolve().parent!=root.resolve() or hashlib.sha256(path.read_bytes()).hexdigest()!=expected:
         raise L.PluginError("Unexpected encryption library. Reinstall the verified runtime.")
     return path
 
