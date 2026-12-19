@@ -1,10 +1,10 @@
-# API in Codex · 0.11.1
+# API in Codex · 0.12.0
 
 기본 창은 지금 쓰는 계정과 모델을 유지합니다. **Run with new chat**은 API 프로필에 새 대화를 엽니다. **Continue with chat**은 현재 프로젝트의 대화 목록을 펼칩니다.
 
 ## 처음 사용하기
 
-1. Windows에서 ZIP을 풀고 `Install.cmd`를 실행합니다. 이미 0.11.1을 설치했다면 건너뛰세요.
+1. Windows에서 ZIP을 풀고 `Install.cmd`를 실행합니다. 이미 0.12.0을 설치했다면 건너뛰세요.
 2. Codex에서 프로젝트를 열고 `@` 메뉴에서 **API in Codex**를 선택해 보냅니다. 설정 화면의 **Project** 경로를 확인하세요. **Change**로 폴더를 바꿀 수 있습니다.
 3. **Saved on this PC**가 보이면 기존 키를 사용합니다. 처음이라면 **Project key**에 키를 입력하고 **Save and run**을 누릅니다. 채팅에 키를 입력하지 마세요.
 4. **Run with new chat**을 누르세요. 처음에는 API 전용 앱을 실행하고, 이후에는 실행 중인 API 프로필을 재사용해 새로운 대화 입력 화면을 엽니다. 첫 메시지를 보내기 전에는 빈 화면이 대화 목록에 추가되지 않을 수 있습니다. API 창 안에서 **New chat**을 눌러도 됩니다.
@@ -19,21 +19,45 @@
 
 **Change**에서 두 프로필의 저장된 프로젝트를 검색하고 **Use project**를 누르세요. **Browse**는 Windows 폴더 선택기를 엽니다. 검색창에 로컬 경로나 WSL 폴더 경로를 직접 넣을 수도 있습니다.
 
-**Remote**에는 기존 앱에 등록한 원격 기기 프로젝트가 표시됩니다. SSH는 사용하지 않습니다. **Copy name**으로 프로젝트 이름을 복사하고, 기기에 연결된 원래 Codex에서 `Ctrl+Alt+Shift+O`를 눌러 프로젝트를 선택하세요. **Device settings**는 기기 연결 관리용입니다. 현재 [공개 앱 링크](https://learn.chatgpt.com/docs/app/commands)는 특정 원격 기기와 폴더까지 한 번에 지정할 수 없습니다.
+## 연결된 컴퓨터에서 작업하기
 
-원격 작업은 [연결된 기기의 인증과 권한](https://learn.chatgpt.com/docs/remote-connections)을 따릅니다. 로컬 프로젝트 키를 원격으로 보내지 않습니다. 원격에서도 API 결제가 필요하면 해당 기기에서 별도 키와 공급자를 설정하세요. 도구 설치 없이 기본 원격 기능만 쓸 수도 있습니다. 이 플러그인의 채팅 분기와 자동 복귀는 이 PC에 저장된 대화만 지원합니다.
+1. 로그인한 로컬 Codex에서 **Change → Remote 프로젝트 → View chats**를 선택합니다. 같은 이름의 폴더는 기기 구분값과 경로로 구분합니다.
+2. 대화를 선택하고 **Open chat**을 누르면 내 PC의 공식 앱에서 그 원격 대화를 엽니다. 별도 창이 기본입니다. 다시 열면 같은 원격 창을 재사용합니다. 체크를 해제하면 기본 앱에서 엽니다.
+3. 서버 API를 처음 쓴다면 **Set up server**를 선택하고 원격 대화에 뜬 초안을 확인한 뒤 **Send**를 누릅니다. 아래 설명대로 원격 컴퓨터에서 키를 설정합니다.
+4. **Run via API**를 누르면 실행 초안이 뜹니다. 작업 내용을 뒤에 적고 **Send**를 누릅니다. **New chat**은 이 폴더에 빈 대화를 만들어 달라는 요청을 준비합니다. 전송 후 답변에 나온 링크를 열거나 대화 ID를 **View chats**에 붙여 넣으세요.
 
-### 다른 Windows PC에 설치하기
+![원격 프로젝트 선택](docs/remote.png)
 
-![원격 설치 화면 예시](docs/remote.png)
+![원격 채팅과 실행 버튼](docs/remote-chats.png)
 
-1. **Change → Remote 프로젝트 → Copy install**을 누릅니다. 설치 요청문만 복사되며 기기 ID, 경로, API 키는 들어가지 않습니다.
-2. 해당 원격 기기에서 실행 중인 채팅에 붙여 넣으세요. 직접 요청하려면 아래 문구를 사용하세요.
+기존 채팅을 여는 데는 원격 플러그인이 필요 없습니다. [Codex Remote 연결](https://learn.chatgpt.com/docs/remote-connections)과 로그인을 그대로 쓰고 창 데이터만 분리합니다. SSH, 외부 중계 서버, 별도 로그인 정보 복사는 사용하지 않습니다. 공식 앱의 채팅 링크와 로컬 색인 형식, 창 실행 옵션은 버전에 따라 달라질 수 있습니다.
 
-   > 이 Windows PC에 https://github.com/ae-seol/api-in-codex 의 main을 별도 폴더에 받아 Install.cmd --no-open으로 설치하고 Install.cmd --verify로 검증해 줘. 버전만 알려 주고 키는 채팅에서 요청하지 마.
+대화가 누락되면 **Refresh**로 이 PC의 색인을 다시 읽습니다. 원격 기기에서 색인이 아직 넘어오지 않았다면 해당 프로젝트에서 복사한 채팅 링크나 ID를 붙여 넣으세요. 직접 입력한 ID는 열기만 가능합니다. 창에서 작업 폴더를 확인하세요. 대화가 하나도 없는 프로젝트는 공식 앱에서 원격 대화를 먼저 하나 만들어야 합니다.
 
-3. 설치 후 원격 PC의 Windows 화면에서 `@API in Codex setup`을 열어 그 PC 전용 키를 저장합니다. 키를 채팅에 넣지 마세요.
-4. **Run with new chat**은 명령을 실행한 PC에 창을 띄웁니다. 현재 연결된 Remote 채팅의 공급자를 바꾸거나 그 화면을 내 PC로 전송하지는 않습니다.
+### 서버에 설치하고 키 설정하기
+
+**Set up server**가 초안을 채우지 못할 때는 **Copy install**을 사용하세요. 수동 설치는 원격 기기에서 [저장소](https://github.com/ae-seol/api-in-codex)를 별도 폴더에 받아 다음 명령으로 진행할 수 있습니다.
+
+| 서버 환경 | 설치 | 확인 |
+| --- | --- | --- |
+| Windows | `.\Install.cmd --no-open` | `.\Install.cmd --verify` |
+| Linux와 Python 3.10 이상 | `python3 -I -B install.py install-quiet` | `python3 -I -B install.py verify` |
+
+서버에 Codex CLI가 필요합니다. 서버 명령은 GUI 없이도 작동합니다. 설치만으로 공식 앱에서 지원하지 않는 기기를 새로 페어링할 수는 없습니다.
+
+Windows에서는 원격 컴퓨터의 **API in Codex** 설정에서 프로젝트 키를 저장하세요. 화면이 없는 경우 서버의 비밀 관리 도구로 해당 실행 명령에만 `API_IN_CODEX_SERVER_KEY`를 전달할 수 있습니다. 이 값이 있으면 Windows 저장 키보다 우선합니다. 셸에서 키를 제외하면 상태가 `key required`로 표시됩니다. 채팅, 프로젝트 파일, 셸 명령문에 실제 키를 넣지 마세요.
+
+| 원격 대화에서 입력할 내용 | 동작 |
+| --- | --- |
+| `@API in Codex remote status` | API를 호출하지 않고 키 설정 여부만 확인합니다. |
+| `@API in Codex remote new` | 원격 폴더에 기존 대화 기록이 없는 새 채팅을 만들고 링크와 ID를 돌려줍니다. |
+| `@API in Codex remote run 테스트를 검토해 줘` | 서버 키로 읽기 전용 작업을 실행합니다. |
+| `@API in Codex remote edit 실패하는 테스트를 고쳐 줘` | 작업 폴더 안에서 수정을 요청합니다. |
+| `@API in Codex remote reset` | 다음 API 작업을 새 문맥으로 시작합니다. 서버에 저장된 과거 기록은 유지됩니다. |
+
+**비용과 문맥**은 두 단계로 나뉩니다. 화면에 보이는 원격 채팅에서는 원래 공급자가 플러그인 호출과 결과 표시를 맡습니다. Run과 Edit로 명시한 작업은 서버의 프로젝트 키로 별도 [Codex CLI 세션](https://learn.chatgpt.com/docs/non-interactive-mode)에서 처리합니다. 같은 원격 대화와 폴더에서 이어서 실행하면 이전 API 작업의 문맥을 이어 씁니다. 일반 메시지와 원래 채팅의 문맥 압축은 기존 공급자가 담당합니다. 원본 대화 전체와 이미지 첨부는 자동 전송하지 않습니다.
+
+실행 중에는 원격 컴퓨터에서만 잠시 인증된 루프백 연결을 열고 작업이 끝나면 닫습니다. 서버의 프로젝트 키는 OpenAI API 인증에만 쓰고 작업 프로세스에는 임시 토큰을 줍니다. 한 번의 작업에도 도구 결과와 문맥 압축 등으로 여러 API 호출이 발생할 수 있습니다.
 
 ## 대화 선택과 복귀
 

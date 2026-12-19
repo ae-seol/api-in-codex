@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import threading
 import concurrent.futures
@@ -16,6 +17,9 @@ import platform_support as host
 
 
 class ProjectClient:
+    methods=("initialize","initialized","project/list","project/import","thread/list",
+             "thread/read","thread/turns/list","thread/fork","thread/name/set")
+
     def __init__(self,home):
         self.home=home
         self.seq=0
@@ -30,7 +34,7 @@ class ProjectClient:
         self.timer=threading.Timer(100,self.process.kill)
         self.timer.start()
         try:
-            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.11.1"),
+            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.12.0"),
                                         capabilities=dict(experimentalApi=True)))
             self.call("initialized",{},False)
             return self
@@ -48,8 +52,7 @@ class ProjectClient:
         self.process.stdout.close()
 
     def call(self,method,params,reply=True):
-        if method not in ("initialize","initialized","project/list","project/import","thread/list",
-                          "thread/read","thread/turns/list","thread/fork","thread/name/set"):
+        if method not in self.methods:
             raise L.PluginError("Unexpected project operation.")
         if method=="project/import" and self.home.resolve()==d.HOME:
             raise L.PluginError("Cannot edit the original profile.")
@@ -123,31 +126,30 @@ def local_root(value):
     return resolved if path_type(resolved) in ("Local","WSL") else None
 
 
-def remote_projects(home):
-    """Only use local display metadata for paired devices. Never connect to a host here."""
-    meta=home/".codex-global-state.json"
-    if not meta.is_file() or meta.is_symlink():
-        return []
-    try:
-        data=json.loads(meta.read_bytes())
-        rows=data.get("remote-projects",[]) if isinstance(data,dict) else []
-    except (OSError,ValueError):
-        return []
+REMOTE_HOST=re.compile(r"remote-control:[A-Za-z0-9_-]{1,160}")
+
+
+def remote_entries(home):
+    """Read paired project metadata. Paths on another computer are never resolved here."""
+    rows=_local_metadata(home,("remote-projects",)).get("remote-projects")
     result=[]
     for row in rows if isinstance(rows,list) else []:
         if not isinstance(row,dict):
             continue
         device,path,label=row.get("hostId"),row.get("remotePath"),row.get("label")
-        if not (isinstance(device,str) and device.startswith("remote-control:") and
+        if not (isinstance(device,str) and REMOTE_HOST.fullmatch(device) and
                 isinstance(path,str) and 0<len(path)<2048 and not L.SECRET.search(path)):
             continue
         name=label.strip() if isinstance(label,str) and label.strip() else "Remote project"
         if L.SECRET.search(name) or any(ord(c)<32 for c in path+name):
             continue
-        # This is an opaque picker reference, never a local path or a connection parameter.
-        result.append(dict(kind="Remote",name=name[:100],path=path,
-                           ref=L.digest(device+"\n"+path)))
+        result.append((L.digest(device+"\n"+path),device,path,name[:100],row.get("id")))
     return result
+
+
+def remote_projects(home):
+    return [dict(kind="Remote",name=name,path=path,ref=ref,device=L.digest(device)[:6])
+            for ref,device,path,name,_ in remote_entries(home)]
 
 
 def saved_projects(home):
@@ -218,13 +220,35 @@ def _inside(child,parent):
     return child==parent or child.startswith(parent.rstrip(os.sep)+os.sep)
 
 
-def _local_metadata(home):
+def readonly_db(path):
+    if not path.is_file() or path.is_symlink() or path.resolve()!=path.absolute():
+        raise OSError("Unexpected catalog location.")
+    con=sqlite3.connect(path.absolute().as_uri()+"?mode=ro",uri=True,timeout=1)
+    con.execute("PRAGMA query_only=ON")
+    return con
+
+
+def _local_metadata(home,keys=("thread-project-assignments","thread-project-membership-host-ids",
+                               "projectless-thread-ids","app-server-project-id-by-legacy-project-id-by-host",
+                               "local-projects")):
+    # Once desktop migrates, the JSON can survive for months with removed devices.
+    # Never combine the two, even when the database is temporarily unavailable.
+    db=home/".codex-global-state.sqlite"
+    if db.exists() or db.is_symlink():
+        try:
+            from contextlib import closing
+            with closing(readonly_db(db)) as con:
+                slots=",".join("?" for _ in keys)
+                rows=con.execute("SELECT key,value FROM settings WHERE scope='global' AND key IN ("+slots+")",keys)
+                return {k:json.loads(v) for k,v in rows}
+        except (sqlite3.Error,OSError,ValueError,TypeError):
+            return {}
     path=home/".codex-global-state.json"
     try:
         if path.is_file() and not path.is_symlink():
             data=json.loads(path.read_bytes())
             if isinstance(data,dict):
-                return data
+                return {k:data[k] for k in keys if k in data}
     except (OSError,ValueError):
         pass
     return {}

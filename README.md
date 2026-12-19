@@ -1,10 +1,10 @@
 # API in Codex
 
-Open the official Windows desktop app in a separate profile billed to your OpenAI API project.
+Open a local API desktop or a paired computer's chat in an official Windows desktop window.
 
 [한국어 사용법](README.ko.md)
 
-**0.11.1 · Windows only.** This release replaces the old in-chat relay. Keep the [0.7.0 checkout](https://github.com/ae-seol/api-in-codex/tree/b9ee3b89190a35c6a8245e7a2f4be106cdec22e3) if you need its macOS or Linux preview.
+**0.12.0** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
 
 ## Run
 
@@ -21,17 +21,31 @@ Install the Windows Codex desktop app, its registered `chatgpt-desktop.exe` exec
 | `@API in Codex diagnose` | Ask Codex to check the current project's local chat index. Returns counts only. |
 | `@API in Codex update` | Verify and install a newer version from this repository. |
 
-No prompt hook or in-chat relay is installed. The standard desktop keeps its provider and sign-in. The separate profile follows the selected model, speed and effort. The initial preset is Astra 6.3, Max, Fast. Project permissions determine actual availability.
+No prompt hook is installed. The standard desktop keeps its provider and sign-in. The local API profile follows the selected model, speed and effort. The initial preset is Astra 6.3, Max, Fast. Project permissions determine actual availability.
 
 ## Change project
 
-Search saved projects from both profiles. **Browse** opens the Windows folder picker. You can also enter a local or WSL path. **Remote** lists paired-device projects from the signed-in profile. SSH is excluded. Select **Copy name** and use `Ctrl+Alt+Shift+O` in the signed-in app to select the project. **Device settings** manages pairing. [Desktop links](https://learn.chatgpt.com/docs/app/commands) support direct local paths. [Remote work](https://learn.chatgpt.com/docs/remote-connections) uses the host’s credentials.
+Search saved projects from both profiles. **Browse** opens the Windows folder picker. You can also enter a local or WSL path. **Remote** lists saved projects on paired computers. **Device settings** manages pairing.
 
 ![Project picker](docs/projects.png)
 
-## Connected Windows PC
+## Open a remote chat
 
-Select the remote project and click **Copy install**. Paste the request in a Codex chat running on that PC. No key, path, or device identifier is included. You can also run the following in a clean directory on the host.
+1. In Settings, choose **Change → Remote project → View chats**. Pick a conversation and press **Open chat**. The separate Remote window is reused. Clear the checkbox to use the main desktop instead.
+2. For API tasks, select **Set up server**. Review the draft on the connected computer and press **Send**. The same request is available under **Copy install**. Configure a key privately on that computer.
+3. Use **Run via API**, add the task to the draft and press **Send**. **New chat** prepares a request to create a blank conversation on that host. Click the returned link or paste the returned ID into **View chats**.
+
+![Remote project](docs/remote.png)
+
+![Remote chats](docs/remote-chats.png)
+
+The controller reads the desktop's project metadata and local chat index in read-only mode. It only offers Remote Control devices. The short device label distinguishes computers with similar paths. Opening a chat requires no plugin on the host. If a chat hasn't been indexed, paste its Codex link under the matching remote project. An unindexed ID can only be opened. Check the folder in the official app. If there are no chats yet, start one on that host in Codex first.
+
+The Remote window uses the [existing paired connection](https://learn.chatgpt.com/docs/remote-connections), the signed-in Codex home and a separate UI data directory. It uses the device and thread IDs from **Copy chat link**. The desktop's internal index format, window flags and device-specific link parameters can change between versions. No SSH, account export, public listener or continuously running plugin service is required.
+
+### Server setup
+
+The server needs the Codex CLI. Install in a clean folder on Windows with the following commands.
 
 ```powershell
 git clone https://github.com/ae-seol/api-in-codex.git
@@ -40,9 +54,21 @@ Set-Location -LiteralPath .\api-in-codex
 .\Install.cmd --verify
 ```
 
-Open a new chat on that PC and run `@API in Codex setup`. Enter a separate project key privately in its Windows settings window. Launching the API desktop opens a window on **that PC**. It doesn't stream the window to the controlling computer or switch the existing Remote Control chat's provider. The launcher does not forward project keys, copy account logins or run an external remote server.
+On a Linux host with Python 3.10+, run `python3 -I -B install.py install-quiet` and `python3 -I -B install.py verify` in the checkout. This installs the commands. It does not establish a new device pairing or add Remote Control availability to an unsupported host.
 
-![Remote setup](docs/remote.png)
+On Windows, enter the host's project key privately in its own **API in Codex** settings. For a headless host, a secret manager can supply `API_IN_CODEX_SERVER_KEY` to the server command. That variable takes precedence over the saved Windows key. Keep it out of chat, shell history, projects and general-purpose job environments. If the shell filters secrets, `remote status` reports a missing key. Never send a key to the controller.
+
+| In the connected chat | Result |
+| --- | --- |
+| `@API in Codex remote status` | Check key presence without a project API call. |
+| `@API in Codex remote new` | Return a blank native chat link and ID for the current host folder. |
+| `@API in Codex remote run Review the tests` | Start or resume a read-only server API task. |
+| `@API in Codex remote edit Fix the failing test` | Request edits within the server workspace. |
+| `@API in Codex remote reset` | Start fresh on the next request. Stored history remains on the server. |
+
+The visible chat keeps its original provider. It receives the request, invokes the plugin and displays the result. Only explicit Run and Edit tasks go to the host's project API through a separate [Codex CLI session](https://learn.chatgpt.com/docs/non-interactive-mode). Each session is scoped to a chat and working directory. It sees earlier API turns, its own instructions and tool results. Ordinary chat history and attachments are not automatically forwarded. Regular messages, the outer chat's compact operation and its tool handling continue to use that chat's provider.
+
+The server starts a short-lived authenticated loopback listener for each Run or Edit. Only the server-side adapter uses the project key. It sends requests to the OpenAI API and gives the worker a temporary local token. A task can make multiple paid requests. Installation, navigation and creating a blank thread do not invoke the project API. The outer chat may consume its normal usage. If the app does not prefill a draft, type the command above.
 
 ## Project chats
 
@@ -58,9 +84,9 @@ Select the same computer, account, workspace and folder used for the original ch
 
 ## Operation
 
-- Windows only. Requires Python 3.11+ and the Windows desktop app. The installer can download a checksum-verified private Python runtime if needed.
+- The controller requires Python 3.11+ and the Windows desktop app. The Windows installer can download a checksum-verified private Python runtime if needed.
 - The API profile lives under `%USERPROFILE%\.api-in-codex\official`. The Windows launcher starts the registered app alias with a separate Codex home, SQLite home and Electron user-data directory. This multi-instance technique is version-sensitive. It does not patch the app.
 - A per-process authenticated loopback provider forwards only Responses and compaction requests for visible API-compatible catalog models to the OpenAI API. The project key is protected locally with Windows DPAPI. The child app receives a temporary local token. No ChatGPT cookies or login credentials are copied.
 - API billing can include large tool contexts, automatic requests, media and compaction. The official app handles context and permissions. Account-specific integrations may differ.
 - Close the API instance completely to stop its local connector. Run `Install.cmd --verify` to check the release, or `Install.cmd --remove` to unregister the plugin. Removing the plugin does not erase either chat profile.
-- Test locally with `python -I -B -X utf8 checks/launcher.py` and `python -I -B -X utf8 checks/roundtrip.py`. The latter uses two temporary Codex profiles and a local fixture server.
+- Run `checks/launcher.py`, `checks/remote.py`, `checks/roundtrip.py` and `checks/server_cli.py` with Python's `-I -B -X utf8` options. The integration checks use disposable profiles and simulated API responses.

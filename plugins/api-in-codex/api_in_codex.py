@@ -1,4 +1,4 @@
-"""Explicit launcher only. No user prompt, transcript or hook processing."""
+"""Explicit launcher and opt-in remote commands. No prompt hooks."""
 from __future__ import annotations
 
 import json
@@ -17,6 +17,7 @@ import updater
 import native
 import projects
 import handoff
+import remote
 
 
 def project_path(value):
@@ -65,6 +66,13 @@ def launch(project,profile="API",thread=None):
 
 def preferences(data):
     action=data.get("action")
+    if action=="remote-setup-text":
+        return {"text":remote.INSTALL}
+    if action=="remote-chats":
+        return {"chats":remote.chats(data.get("ref"))}
+    if action=="remote-open":
+        return remote.launch(data.get("ref"),data.get("id"),data.get("intent"),
+                             separate=data.get("separate",True) is not False,pasted=data.get("link"))
     if action=="projects":
         return {"projects":projects.choices(native.PROFILE)}
     if action=="folder":
@@ -109,10 +117,16 @@ def preferences(data):
 
 
 def main(op):
+    if op in ("remote-status","remote-new","remote-run","remote-edit","remote-reset"):
+        import server_run
+        return server_run.command(op)
     if op=="diagnose":
         return projects.diagnose(native.PROFILE,project_path(str(Path.cwd())))
     if op=="status":
-        result={"answer":"API in Codex · desktop only · "+("key saved" if L.state()["ready"] else "key required")}
+        if not host.WINDOWS:
+            import server_run
+            return server_run.command("remote-status")
+        result={"answer":"API in Codex · "+("key saved" if L.state()["ready"] else "key required")}
         try:
             state=json.loads((native.BASE/"status.json").read_bytes())
             result["notice"]="Last launch · "+str(state.get("state","unknown"))+" · completed="+str(state.get("completed",0))

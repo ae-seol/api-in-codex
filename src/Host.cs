@@ -52,7 +52,9 @@ internal static class Host {
             bool setup=action=="install" || action=="install-quiet";
             bool maintenance=setup || action=="verify" || action=="remove";
             if(!maintenance && action!="run" && action!="chats" && action!="diagnose" && action!="update" && action!="setup"
-                && action!="status" && action!="window" && action!="hook")
+                && action!="status" && action!="window" && action!="hook"
+                && action!="remote-status" && action!="remote-new" && action!="remote-run"
+                && action!="remote-edit" && action!="remote-reset")
                 throw new Exception("Unsupported command.");
             if(action=="hook") {Console.WriteLine("{}");return 0;}
             string root=AppDomain.CurrentDomain.BaseDirectory;

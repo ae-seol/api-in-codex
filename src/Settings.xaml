@@ -61,7 +61,7 @@
         </Border>
         <StackPanel VerticalAlignment="Center">
           <TextBlock FontSize="20" FontWeight="SemiBold" Text="API in Codex"/>
-          <TextBlock FontSize="12" Foreground="{StaticResource Muted}" Text="Separate desktop profile  ·  Project API billing"/>
+          <TextBlock Name="Subtitle" FontSize="12" Foreground="{StaticResource Muted}" Text="Separate desktop profile  ·  Project API billing"/>
         </StackPanel>
       </DockPanel>
       <TextBlock Text="Project" FontWeight="SemiBold" Margin="0,0,0,7"/>
@@ -92,6 +92,34 @@
           <Button Name="CopyProject" DockPanel.Dock="Left" Content="Copy name" Margin="7,0,0,0" Visibility="Collapsed"/>
           <Button Name="CopyInstall" DockPanel.Dock="Left" Content="Copy install" Margin="7,0,0,0" Visibility="Collapsed"
                   ToolTip="Copy a setup request to paste into the connected PC’s Codex chat. Nothing is sent automatically."/>
+        </DockPanel>
+      </StackPanel>
+      <StackPanel Name="RemotePanel" Visibility="Collapsed">
+        <DockPanel Margin="0,17,0,7">
+          <TextBlock Text="Remote chats" FontWeight="SemiBold"/>
+          <TextBlock Name="RemoteCount" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Right"/>
+        </DockPanel>
+        <ListBox Name="RemoteChats" MaxHeight="190" MinHeight="32" BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 AutomationProperties.Name="Remote chats"/>
+        <Border BorderBrush="#D5D5D5" BorderThickness="1" CornerRadius="8" Padding="10,0" Height="34" Margin="0,7,0,10">
+          <Grid>
+            <TextBlock Name="LinkHint" Text="Or paste a chat link or ID from this device" IsHitTestVisible="False" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+            <TextBox Name="RemoteLink" MaxLength="1024" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" AutomationProperties.Name="Remote chat link or ID"/>
+          </Grid>
+        </Border>
+        <CheckBox Name="SeparateRemote" IsChecked="True" FontSize="12" Margin="1,1,0,11"
+                  Content="Open in a separate Codex window" ToolTip="Reuse the same Remote window. Clear to open in the main desktop."/>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Button Name="RemoteOpen" Content="Open chat  ↗" Height="39"/>
+          <Button Name="RemoteRun" Grid.Column="2" Content="Run via API  ↗" Background="#111111" BorderBrush="#111111" Foreground="White" Height="39"/>
+        </Grid>
+        <TextBlock Name="RemoteInfo" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="2,9,0,12"/>
+        <DockPanel LastChildFill="False">
+          <Button Name="RemoteNew" Content="New chat" DockPanel.Dock="Right"/>
+          <Button Name="RemoteRefresh" Content="Refresh" ToolTip="Reload the latest chat index on this PC."/>
+          <Button Name="RemoteSetup" Content="Set up server" Margin="7,0,0,0"/>
         </DockPanel>
       </StackPanel>
       <StackPanel Name="MainPanel">

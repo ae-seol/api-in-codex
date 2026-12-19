@@ -1,0 +1,196 @@
+"""Controller routing, data boundaries and remote command checks without real profiles."""
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs,urlsplit
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+import uuid
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"plugins/api-in-codex"))
+import api_in_codex as app
+import desktop as d
+import ledger as L
+import native
+import projects
+import remote
+import server_run as server
+
+
+class Remote(unittest.TestCase):
+    def setUp(self):
+        box=tempfile.TemporaryDirectory()
+        self.addCleanup(box.cleanup)
+        self.home=Path(box.name).resolve()
+        self.host="remote-control:env_e_fixture"
+        self.other="remote-control:env_e_different"
+        self.path=r"C:\test folder"
+        self.id=str(uuid.uuid4())
+        self.foreign=str(uuid.uuid4())
+        self.row=dict(id="p1",hostId=self.host,label="Host project",remotePath=self.path)
+        self.data={"remote-projects":[self.row,dict(self.row,hostId=self.other,id="p2"),
+                    dict(self.row,hostId="remote-ssh-codex-managed:server"),
+                    dict(self.row,hostId=self.host+"&prompt=bad"),dict(self.row,hostId="local")]}
+        self.data["thread-project-assignments"]={}
+        self.data["thread-project-membership-host-ids"]={}
+        for mod,name,value in ((d,"HOME",self.home),(L,"HOME",self.home/"keys"),
+                               (remote,"UI",self.home/"remote/ui"),(server,"ROOT",self.home/"worker")):
+            p=patch.object(mod,name,value)
+            p.start()
+            self.addCleanup(p.stop)
+        env=patch.dict(os.environ,{"CODEX_THREAD_ID":str(uuid.uuid4()),server.SERVER_KEY:"sk-proj-"+"x"*22})
+        env.start()
+        self.addCleanup(env.stop)
+        self.db=self.home/".codex-global-state.sqlite"
+        self.catalog=self.home/"sqlite/codex.db"
+        self.catalog.parent.mkdir()
+        self.save()
+        self.ref=projects.remote_projects(self.home)[0]["ref"]
+
+    def save(self):
+        con=sqlite3.connect(self.db)
+        try:
+            with con:
+                con.execute("create table if not exists settings(scope text,key text,value text)")
+                con.execute("delete from settings")
+                con.executemany("insert into settings values('global',?,?)",[(k,json.dumps(v)) for k,v in self.data.items()])
+                con.execute("insert into settings values('other','remote-projects','{}')")
+        finally:
+            con.close()
+
+    def populate(self):
+        con=sqlite3.connect(self.catalog)
+        try:
+            with con:
+                con.execute("create table local_thread_catalog_hosts(host_id,host_kind)")
+                con.execute("create table local_thread_catalog(host_id,thread_id,cwd,display_title,source_updated_at,project_id,missing_candidate,source_kind,thread_source)")
+                for h in (self.host,self.other):
+                    con.execute("insert into local_thread_catalog_hosts values (?,'remote-control')",(h,))
+                con.executemany("insert into local_thread_catalog values(?,?,?,?,12500,NULL,?,?,?)",[
+                    (self.host,self.id,r"\\?\C:\TEST FOLDER","Example",0,"vscode","user"),
+                    (self.other,self.foreign,self.path,"Other computer",0,"vscode",None),
+                    (self.host,str(uuid.uuid4()),self.path+"-other","Wrong folder",0,"cli",None),
+                    (self.host,str(uuid.uuid4()),self.path,"Internal",0,"subagent",None),
+                    (self.host,str(uuid.uuid4()),self.path,"Archived",1,"vscode",None)])
+        finally:
+            con.close()
+
+    def test_live_index_supersedes_stale_json(self):
+        (self.home/".codex-global-state.json").write_bytes(L.encode({"remote-projects":[dict(self.row,label="Old")]}))
+        rows=projects.remote_projects(self.home)
+        self.assertEqual(len(rows),2)
+        self.assertNotEqual(rows[0]["ref"],rows[1]["ref"])
+        self.assertNotIn("Old",str(rows))
+        self.assertNotIn(self.host,str(rows))
+        self.data["remote-projects"]=[]
+        self.save()
+        self.assertEqual(projects.remote_projects(self.home),[])
+
+    def test_catalog_is_host_and_project_scoped(self):
+        self.populate()
+        self.assertEqual([x["id"] for x in remote.chats(self.ref)],[self.id])
+        self.data["thread-project-assignments"][self.id]=dict(hostId=self.host,projectId="different",projectKind="remote")
+        self.save()
+        self.assertEqual(remote.chats(self.ref),[])
+
+    def test_local_and_linux_path_matching(self):
+        self.assertNotEqual(remote.canonical("/home/user/Repo"),remote.canonical("/home/user/repo"))
+        self.assertEqual(remote.canonical(r"\\?\D:\code\project"),remote.canonical("d:/code/project/"))
+        self.assertFalse(remote.canonical("relative/path"))
+
+    def test_legacy_assignments_only(self):
+        self.data["thread-project-assignments"][self.id]=dict(hostId=self.host,projectKind="remote",projectId="p1")
+        self.save()
+        self.assertEqual(remote.chats(self.ref),[])
+        self.data["thread-project-membership-host-ids"][self.id]=self.host
+        self.save()
+        self.assertEqual(remote.chats(self.ref)[0]["id"],self.id)
+
+    def test_direct_links_and_drafts(self):
+        for intent,prompt in remote.DRAFTS.items():
+            value=remote.link(self.host,self.id,intent)
+            u=urlsplit(value)
+            self.assertEqual((u.scheme,u.netloc,u.path),("codex","threads","/"+self.id))
+            self.assertEqual(parse_qs(u.query),dict(hostId=[self.host],**({"prompt":[prompt]} if prompt else {})))
+        plain=remote.link(self.host,self.id,"open")
+        for x in (plain,self.id,"codex://threads/"+self.id):
+            self.assertEqual(remote.parse_link(x,self.host),self.id)
+        for x in (plain+"#test",plain+"&prompt=send",plain+"&hostId=bad",plain.replace("codex:","http:"),
+                  plain.replace("threads/","threads:5/"),"codex://threads/new",self.id+"\nmore",None,
+                  remote.link(self.other,self.id,"open")):
+            with self.assertRaises(L.PluginError):
+                remote.parse_link(x,self.host)
+
+    def test_launch_keeps_login_and_filters_keys(self):
+        self.populate()
+        with patch.dict(os.environ,{"CODEX_ELECTRON_USER_DATA_PATH":"other","OPENAI_API_KEY":"bad",
+                                     "CODEX_SQLITE_HOME":"other",d.TOKEN:"bad"}),\
+             patch.object(native,"installed_app",return_value="alias"),patch.object(remote.subprocess,"Popen") as start,\
+             patch.object(L,"begin",side_effect=AssertionError("read key")),\
+             patch.object(app,"launch",side_effect=AssertionError("opened local API")):
+            start.return_value.wait.return_value=0
+            for separate in (True,False):
+                app.preferences({"action":"remote-open","ref":self.ref,"id":self.id,"intent":"run","separate":separate})
+                args=start.call_args.args[0]
+                self.assertEqual(args[0],"alias")
+                self.assertEqual(args[-1],remote.link(self.host,self.id,"run"))
+                env=start.call_args.kwargs["env"]
+                self.assertEqual(env["CODEX_HOME"],str(self.home))
+                for key in (d.TOKEN,"OPENAI_API_KEY",server.SERVER_KEY,"CODEX_SQLITE_HOME"):
+                    self.assertNotIn(key,env)
+                self.assertEqual("CODEX_ELECTRON_USER_DATA_PATH" in env,separate)
+                self.assertEqual(len(args),3 if separate else 2)
+            remote.launch(self.ref,None,"open",pasted=self.foreign)
+            for ref,tid,action,pasted in [("stale",self.id,"open",None),(self.ref,self.foreign,"open",None),
+                                         (self.ref,self.id,"setup",self.id),(self.ref,self.id,"send",None)]:
+                with self.assertRaises(L.PluginError):
+                    remote.launch(ref,tid,action,pasted=pasted)
+            self.assertEqual(start.call_count,3)
+
+    def test_status_and_empty_request_are_free(self):
+        with patch.object(d,"Client",side_effect=AssertionError("network")),\
+                patch.object(server,"RunServer",side_effect=AssertionError("started service")):
+            state=server.command("remote-status")
+            self.assertNotIn(os.getenv(server.SERVER_KEY),str(state))
+            for task in ("",os.getenv(server.SERVER_KEY),"x"*65537):
+                with self.assertRaises(L.PluginError):
+                    server.run(task)
+            with patch.dict(os.environ,{"CODEX_THREAD_ID":""}):
+                with self.assertRaises(L.PluginError):
+                    server.run("one")
+            with patch.dict(os.environ,{server.WORKER:"1"}):
+                with self.assertRaises(L.PluginError):
+                    server.command("remote-status")
+
+    def test_worker_scope_and_lock(self):
+        key=server.chat_key()
+        with server.exclusive(key),patch.object(d,"codex_executable",return_value="codex"):
+            with self.assertRaises(L.PluginError):
+                with server.exclusive(key):
+                    self.fail("collision allowed")
+            with server.RunServer((d.LOOPBACK,0),d.Handler) as gate:
+                for edit in (False,True):
+                    args,env=server.worker(gate,self.id,edit)
+                    self.assertNotIn(os.getenv(server.SERVER_KEY),str((args,env)))
+                    self.assertNotIn(gate.state["ticket"],str(args))
+                    self.assertNotIn("CODEX_THREAD_ID",env)
+                    self.assertEqual(args[-3:],["resume",self.id,"-"])
+                    self.assertIn("workspace-write" if edit else "read-only",args)
+                    self.assertIn("127.0.0.1",str(args))
+                    self.assertEqual(env["CODEX_HOME"],env["CODEX_SQLITE_HOME"])
+                    self.assertNotEqual(env["CODEX_HOME"],str(d.HOME))
+
+    def test_zero_billing_cannot_claim_api_success(self):
+        with patch.object(d,"codex_executable",return_value="codex"),\
+                patch.object(server,"collect",return_value=(self.id,"unverified")):
+            with self.assertRaisesRegex(L.PluginError,"No completed"):
+                server.run("one")
+        with L.db() as con:
+            self.assertIsNone(L.get(con,"remote:"+server.chat_key()))
+
+
+if __name__=="__main__":
+    unittest.main()

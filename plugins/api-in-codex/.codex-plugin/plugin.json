@@ -1,13 +1,13 @@
 {
   "name": "api-in-codex",
-  "version": "0.11.1",
-  "description": "Launch a separate official Windows desktop profile with your project API key.",
+  "version": "0.12.0",
+  "description": "Open an API desktop or run a task on a paired computer with its own project key.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",
   "interface": {
     "displayName": "API in Codex",
-    "shortDescription": "Open an API desktop",
-    "longDescription": "Start a separate API desktop, resume a conversation, or fork it to another profile. Diagnose missing local chats and prepare setup instructions for a connected Windows device.",
+    "shortDescription": "Local and remote API chats",
+    "longDescription": "Open the official Windows desktop in an API profile, continue a chat or open a paired chat in a separate window. Run selected tasks with the connected computer's API key.",
     "category": "Developer Tools",
     "composerIcon": "./assets/app.svg",
     "logo": "./assets/app.svg",

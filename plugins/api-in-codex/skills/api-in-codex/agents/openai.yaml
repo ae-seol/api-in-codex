@@ -1,5 +1,5 @@
 interface:
   display_name: "API in Codex"
-  short_description: "Choose a project, start a new chat or continue a chat"
+  short_description: "Choose a project or run a task on a connected computer"
 policy:
   allow_implicit_invocation: false

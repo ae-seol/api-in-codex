@@ -13,16 +13,11 @@ internal sealed partial class Settings {
     IList projectRows=new ArrayList();
     ListBox projects;
     TextBox search;
-    const string InstallRequest=
-        "On this connected Windows PC, install API in Codex from https://github.com/ae-seol/api-in-codex (main) for the current user. "+
-        "Check that the Windows Codex desktop app and CLI are installed. Use a clean checkout outside the project. "+
-        "Review the installer, run .\\Install.cmd --no-open, then .\\Install.cmd --verify, and report the PC and plugin version. "+
-        "Do not open windows, transfer credentials, change accounts, or ask for a key in chat. I will set up the key on this PC.";
-
     void InitializePicker() {
+        InitializeRemote();
         projects=Find<ListBox>("Projects");
         search=Find<TextBox>("Search");
-        Button("Browse").Click+=(s,e)=>ShowProjects(!choosing);
+        Button("Browse").Click+=(s,e)=>{if(remote!=null)BackToProjects();else ShowProjects(!choosing);};
         Button("PickFolder").Click+=(s,e)=>{
             try {
                 var path=FolderPicker.Show(win,project);
@@ -31,13 +26,13 @@ internal sealed partial class Settings {
         };
         Button("UseProject").Click+=(s,e)=>Choose();
         Button("Devices").Click+=(s,e)=>Devices(null);
-        Button("CopyInstall").Click+=(s,e)=>{
+        Button("CopyInstall").Click+=async(s,e)=>{
             var row=Picked();
             if(row==null || Text(row,"kind")!="Remote")return;
             try {
-                Clipboard.SetText(InstallRequest);
-                Notice("Install request copied. Paste it in the connected PC’s chat. Set the key on that PC.");
-            } catch(System.Runtime.InteropServices.COMException){Notice("Clipboard is busy.",true);}
+                Row result=await Task.Run(()=>Exchange(new {action="remote-setup-text"}));
+                if(!closed){Clipboard.SetText(Text(result,"text"));Notice("Paste the setup request into a chat on that device.");}
+            } catch(Exception ex){if(!closed)Notice(ex.Message,true);}
         };
         Button("CopyProject").Click+=(s,e)=>{
             var row=Picked();
@@ -54,6 +49,10 @@ internal sealed partial class Settings {
         search.TextChanged+=(s,e)=>FilterProjects();
         win.PreviewKeyDown+=(s,e)=>{
             if(!choosing || choosingBusy)return;
+            if(remote!=null){
+                if(e.Key==Key.Escape){BackToProjects();e.Handled=true;}
+                return;
+            }
             if(e.Key==Key.Escape){ShowProjects(false);e.Handled=true;}
             else if(e.Key==Key.Enter && (projects.IsKeyboardFocusWithin||search.IsKeyboardFocused)){
                 Choose();e.Handled=true;
@@ -112,7 +111,8 @@ internal sealed partial class Settings {
             DockPanel.SetDock(tag,Dock.Left);line.Children.Add(tag);
             var desc=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             desc.Children.Add(new TextBlock{Text=name,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
-            desc.Children.Add(new TextBlock{Text=path,Foreground=Paint("#646464"),FontSize=12,TextTrimming=TextTrimming.CharacterEllipsis});
+            string detail=kind=="Remote" && row.ContainsKey("device")?"Device "+Text(row,"device")+"  ·  "+path:path;
+            desc.Children.Add(new TextBlock{Text=detail,Foreground=Paint("#646464"),FontSize=12,TextTrimming=TextTrimming.CharacterEllipsis});
             line.Children.Add(desc);
             var item=new ListBoxItem{Content=line,Tag=row,ToolTip=path};
             if(selected)current=projects.Items.Count;
@@ -136,7 +136,7 @@ internal sealed partial class Settings {
         var row=Picked();
         bool typed=TypedPath(search.Text.Trim());
         bool remote=row!=null && Text(row,"kind")=="Remote";
-        Button("UseProject").Content=remote?"Device settings":typed?"Use folder":"Use project";
+        Button("UseProject").Content=remote?"View chats":typed?"Use folder":"Use project";
         Button("UseProject").IsEnabled=!choosingBusy && (typed||row!=null);
         Button("Devices").Visibility=remote?Visibility.Collapsed:Visibility.Visible;
         Button("PickFolder").Visibility=remote?Visibility.Collapsed:Visibility.Visible;
@@ -144,7 +144,7 @@ internal sealed partial class Settings {
         Button("CopyProject").Visibility=remote?Visibility.Visible:Visibility.Collapsed;
         projects.IsEnabled=search.IsEnabled=Button("Devices").IsEnabled=Button("CopyInstall").IsEnabled=Button("CopyProject").IsEnabled=Button("PickFolder").IsEnabled=!choosingBusy;
         Label("PickerInfo").Text=choosingBusy?"Opening…":remote?
-            "Use Ctrl+Alt+Shift+O in Codex to pick this project. Copy install prepares a setup request for that PC.":
+            "View chats to open a conversation on this paired device.":
             typed?"Press Enter to select this folder.":projects.Items.Count==0?
             "No matches. Browse or enter a folder path.":"Select a project or browse a Windows or WSL folder.";
     }
@@ -152,7 +152,7 @@ internal sealed partial class Settings {
     void Choose() {
         if(choosingBusy || !Button("UseProject").IsEnabled)return;
         var row=Picked();
-        if(row!=null && Text(row,"kind")=="Remote"){Devices(Text(row,"ref"));return;}
+        if(row!=null && Text(row,"kind")=="Remote"){ShowRemote(row);return;}
         string path=row!=null?Text(row,"path"):search.Text.Trim();
         if(row!=null && Text(row,"kind")=="WSL" && path.TrimEnd('\\').Split('\\').Length==4) {
             try {path=FolderPicker.Show(win,path);}

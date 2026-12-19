@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -27,6 +28,12 @@ TOKEN = "API_IN_CODEX_WINDOW_TOKEN"
 
 
 def codex_executable():
+    if not host.WINDOWS:
+        exe=shutil.which("codex",path=os.pathsep.join(p for p in os.get_exec_path()
+                                                    if os.path.isabs(p)))
+        if exe and not Path(exe).resolve().is_relative_to(ROOT):
+            return Path(exe)
+        raise L.PluginError("Install the Codex CLI on this host.")
     local=Path(os.environ["LOCALAPPDATA"])
     for folder in (local/"Programs/OpenAI/Codex/bin",local/"OpenAI/Codex/bin"):
         path=folder/"codex.exe"
@@ -90,18 +97,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise L.PluginError("Unsupported body size or encoding.")
             compact=self.path.endswith("/compact")
             params=inference_params(json.loads(self.rfile.read(size)), compact, self.server.native_models)
-            client=Client(L.begin(rid,L.state()["revision"]))
+            client=self.server.client(rid)
             reserved=True
             with self.server.lock:
                 if self.server.stopping.is_set():
                     raise L.PluginError("Session closed.")
                 self.server.running.add(rid)
             client.desktop_response(compact,L.encode(params),begin,write)
-            L.finish(rid,"done")
+            self.server.finish(rid,"done")
             self.server.report(params,compact,True)
         except Exception as exc:
             if reserved:
-                L.finish(rid,"error")
+                self.server.finish(rid,"error")
                 self.server.report(params,compact,False)
             if not started:
                 self.send_response(400)
@@ -125,6 +132,12 @@ class Server(http.server.ThreadingHTTPServer):
         self.lock=threading.Lock()
         self.native_models=None
         self.report=lambda params,compact,success:None
+
+    def client(self,rid):
+        return Client(L.begin(rid,L.state()["revision"]))
+
+    def finish(self,rid,state):
+        L.finish(rid,state)
 
     def get_request(self):
         sock,addr=super().get_request()

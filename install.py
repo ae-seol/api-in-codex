@@ -24,6 +24,7 @@ META = Path(".agents/plugins/marketplace.json")
 PLUGIN = ".codex-plugin/plugin.json"
 FILES = (PLUGIN, "api_in_codex.py", "ledger.py", "openai_api.py", "platform_support.py",
          "updater.py", "assets/app.svg", "desktop.py", "native.py", "projects.py", "handoff.py",
+         "remote.py", "server_run.py",
          "skills/api-in-codex/SKILL.md", "skills/api-in-codex/agents/openai.yaml",
          "skills/api-in-codex-setup/SKILL.md", "skills/api-in-codex-setup/agents/openai.yaml")
 if host.WINDOWS:
@@ -105,7 +106,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.11.1":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.12.0":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint
@@ -186,8 +187,8 @@ def install(content, target, manifest, version):
 
 
 def main(action):
-    if sys.version_info < (3, 11):
-        raise RuntimeError("Python 3.11 or newer is required.")
+    if sys.version_info < ((3, 11) if host.WINDOWS else (3, 10)):
+        raise RuntimeError("Python 3.11+ on Windows or Python 3.10+ on Linux is required.")
     if CATALOG.exists() and (not MARKER.is_file() or MARKER.read_text("utf-8") != OWNER):
         raise RuntimeError("Unrecognized marketplace directory. Nothing was changed.")
     if CATALOG.resolve().parent != DATA.resolve():
@@ -204,11 +205,14 @@ def main(action):
     if action == "verify":
         verify(content, target, version)
         return
-    if not host.WINDOWS:
-        raise RuntimeError("This version requires the Windows desktop app.")
+    if not host.WINDOWS and sys.platform!="linux":
+        raise RuntimeError("Use Windows for the desktop or Linux for server commands.")
     if action not in ("install", "install-quiet"):
         raise RuntimeError("Use install, install-quiet, verify or remove.")
     cached = install(content, target, manifest, version)
+    if not host.WINDOWS:
+        print("Server commands installed. Use @API in Codex remote status in a connected chat.")
+        return
     sys.path.insert(0, str(cached))
     import ledger
     ready = ledger.state()["ready"]

@@ -9,7 +9,7 @@ Push-Location -LiteralPath $PSScriptRoot
 $oldLib = $env:LIB
 try {
     $env:LIB = $null
-    & $compiler @base @ui '/target:winexe' '/out:plugins\api-in-codex\API in Codex.exe' 'src\Launcher.cs' 'src\Settings.cs' 'src\ProjectPicker.cs' 'src\FolderPicker.cs'
+    & $compiler @base @ui '/target:winexe' '/out:plugins\api-in-codex\API in Codex.exe' 'src\Launcher.cs' 'src\Settings.cs' 'src\ProjectPicker.cs' 'src\RemotePicker.cs' 'src\FolderPicker.cs'
     if ($LASTEXITCODE) { throw 'Settings build failed' }
     & $compiler @base '/r:System.IO.Compression.FileSystem.dll' '/r:System.IO.Compression.dll' '/target:exe' '/out:plugins\api-in-codex\ApiInCodexHost.exe' 'src\Launcher.cs' 'src\Host.cs'
     if ($LASTEXITCODE) { throw 'Host build failed' }
