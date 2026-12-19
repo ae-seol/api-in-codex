@@ -22,15 +22,7 @@ Select **API in Codex** from the `@` menu and ask a question.
 
 `@API in Codex setup` · `@API in Codex status` · `@API in Codex update`
 
-### Tested with Codex CLI 0.167.0
-
-| Platform | Verified |
-| --- | --- |
-| Windows 11 x64 · build 26300 | Installation, settings, Recommend and local file handling |
-| [macOS 15.8.3 ARM64](https://github.com/ae-seol/api-in-codex/actions/runs/50486844234) | CLI installation, status, setup hint and removal |
-| Ubuntu 22.04.5 x64 · WSL2 | CLI installation, status, removal and offline image input |
-
-macOS and Linux use prompt-only mode. These checks made no paid API calls.
+**Windows and Linux tested. macOS passed [automated CLI checks](https://github.com/ae-seol/api-in-codex/actions/runs/50486844234). No hands-on Mac testing yet.**
 
 <details>
 <summary>Windows settings</summary>
