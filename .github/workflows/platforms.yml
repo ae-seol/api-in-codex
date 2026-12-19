@@ -1,0 +1,103 @@
+name: Local plugin checks
+on:
+  workflow_dispatch:
+  push:
+    branches: ["checks/local-0.16.0"]
+permissions:
+  contents: read
+
+jobs:
+  local:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Create an empty user and install Codex CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          home=$(python -c 'from pathlib import Path; import tempfile; print(Path(tempfile.mkdtemp(prefix="aic-ci-")).resolve())')
+          export HOME="$home"
+          mkdir -m 700 "$HOME/.codex"
+          echo "HOME=$HOME" >> "$GITHUB_ENV"
+          echo "CODEX_HOME=$HOME/.codex" >> "$GITHUB_ENV"
+          echo "CODEX_DISABLE_AUTO_UPDATE=1" >> "$GITHUB_ENV"
+          echo "XDG_DATA_HOME=$HOME/.local/share" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-fund --no-audit @openai/codex@0.179.0
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+          uname -smr
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo "::notice::macOS $(sw_vers -productVersion) on $(uname -m)"
+          fi
+      - name: Install, verify and check the installed plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY
+          codex --version
+          python -I -B -X utf8 install.py install-quiet
+          python -I -B -X utf8 install.py verify
+          version=$(python -c 'import json; print(json.load(open("plugins/api-in-codex/.codex-plugin/plugin.json"))["version"])')
+          plugin="$CODEX_HOME/plugins/cache/api-in-codex-local/api-in-codex/$version"
+          echo "TEST_PLUGIN=$plugin" >> "$GITHUB_ENV"
+          test -z "$(find "$plugin" -iname '*.exe' -print)"
+          python -I -B -X utf8 "$plugin/api_in_codex.py" status | grep -F "key required"
+          test ! -e "$CODEX_HOME/auth.json"
+      - name: Run isolated tests and platform simulations
+        shell: bash
+        run: |
+          set -euo pipefail
+          for check in keychain launcher web_settings speed return_watch macos linux; do
+            python -I -B -X utf8 "checks/$check.py" -v
+          done
+      - name: Verify model selection and API profile resume with loopback responses
+        shell: bash
+        run: python -I -B -X utf8 checks/picker_cli.py
+      - name: Exercise local forks, opt-out, empty chats and duplicate returns
+        shell: bash
+        run: python -I -B -X utf8 checks/roundtrip.py
+      - name: Test Security.framework and encrypted storage with an ephemeral keychain
+        if: runner.os == 'macOS' && !cancelled()
+        shell: bash
+        run: |
+          set -euo pipefail
+          chain="$HOME/test.keychain-db"
+          security create-keychain -p '' "$chain"
+          security unlock-keychain -p '' "$chain"
+          security list-keychains -d user -s "$chain"
+          security default-keychain -d user -s "$chain"
+          python -I -B -X utf8 checks/macos_hosted.py store
+          python -I -B -X utf8 checks/macos_hosted.py read
+          echo "::notice::Keychain save, reopen and forget passed"
+      - name: Check the official signed Mac app and a visible project window
+        if: runner.os == 'macOS' && !cancelled()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          archive="$RUNNER_TEMP/ChatGPT.zip"
+          curl --fail --silent --show-error --retry 2 --max-time 180 -o "$archive" \
+            https://persistent.oaistatic.com/codex-app-prod/ChatGPT-darwin-arm64-26.1215.41732.zip
+          echo "a2afcb283cd841ed70979664b9de7d114f62f70d920076f7cd447fbfcc12b6a8  $archive" | shasum -a 256 -c -
+          mkdir -m 700 "$HOME/Applications"
+          ditto -x -k "$archive" "$HOME/Applications"
+          codesign --verify --strict --verbose=2 "$HOME/Applications/ChatGPT.app"
+          echo "::notice::Verified the pinned macOS app archive and signature"
+          swiftc checks/window.swift -o "$RUNNER_TEMP/check-window"
+          python -I -B -X utf8 checks/macos_hosted.py window
+      - name: Remove the plugin from the disposable profile
+        if: always() && env.TEST_PLUGIN != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I -B -X utf8 install.py remove
+          test ! -e "$TEST_PLUGIN/api_in_codex.py"

@@ -1,5 +1,5 @@
 interface:
   display_name: "API in Codex Setup"
-  short_description: "Choose a project and run the API desktop"
+  short_description: "Set up a local project API key"
 policy:
   allow_implicit_invocation: false

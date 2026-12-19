@@ -57,6 +57,32 @@ def bundled_cli(bundle):
     return (resources/"codex-cli/CodexCLI.app/Contents/MacOS/codex",resources/"codex")
 
 
+def mac_executable(bundle):
+    """Apply the same bundle checks to the GUI and its fallback CLI."""
+    import plistlib
+    try:
+        if bundle.resolve()!=bundle:
+            return None
+        contents=bundle/"Contents"
+        info=plistlib.loads((contents/"Info.plist").read_bytes())
+        if not isinstance(info,dict) or info.get("CFBundleIdentifier") not in ("com.openai.codex","com.openai.chat"):
+            return None
+        name=info.get("CFBundleExecutable")
+        if name not in ("ChatGPT","Codex"):
+            return None
+        path=contents/"MacOS"/name
+        if (not path.is_file() or path.resolve()!=path or not os.access(path,os.X_OK)
+                or not any(p.is_file() and p.resolve().is_relative_to(contents)
+                           and os.access(p,os.X_OK) for p in bundled_cli(bundle))):
+            return None
+        check=subprocess.run(["/usr/bin/codesign","--verify","--strict",
+                              '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"',
+                              str(bundle)],stdin=subprocess.DEVNULL,capture_output=True,timeout=30)
+        return path if check.returncode==0 else None
+    except (OSError,ValueError,RuntimeError,plistlib.InvalidFileException,subprocess.TimeoutExpired):
+        return None
+
+
 def codex_path(*exclude):
     """Use the same CLI lookup for installation and later headless runs."""
     excluded=[Path(p).resolve() for p in exclude]
@@ -71,12 +97,18 @@ def codex_path(*exclude):
             candidates.extend(sorted(desktop.glob("*/codex.exe"),key=lambda p:p.stat().st_mtime_ns,reverse=True))
     else:
         candidates=[p/"codex" for p in folders]
-        if MAC:
-            candidates.extend(cli for bundle in mac_bundles() for cli in bundled_cli(bundle))
+    def usable(p):
+        return (p.is_absolute() and p.is_file() and os.access(p,os.X_OK)
+                and p.parent.resolve()!=cwd and not any(p.resolve().is_relative_to(root) for root in excluded))
     for p in candidates:
-        if (p.is_absolute() and p.is_file() and os.access(p,os.X_OK)
-                and p.parent.resolve()!=cwd and not any(p.resolve().is_relative_to(root) for root in excluded)):
+        if usable(p):
             return p
+    if MAC:
+        for bundle in mac_bundles():
+            if mac_executable(bundle):
+                for cli in bundled_cli(bundle):
+                    if usable(cli) and cli.resolve().is_relative_to(bundle/"Contents"):
+                        return cli
     return None
 
 

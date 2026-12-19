@@ -40,9 +40,12 @@ def unlisted(app,project,label,known):
             row=app.call("thread/read",dict(threadId=tid,includeTurns=False))["thread"]
             path=row.get("path","")
             workspace=projects.norm(row.get("cwd",""))
-            expected=json.loads(marker.read_bytes()).get("workspace",L.digest(projects.norm(project)))
+            saved=json.loads(marker.read_bytes())
+            expected=saved.get("workspace",L.digest(projects.norm(project)))
+            fresh=(label=="API" and saved.get("parent",False) is None and
+                   row.get("modelProvider")==native.PROVIDER and not row.get("forkedFromId"))
             if (row.get("id")==tid and L.digest(workspace)==expected
-                    and row.get("forkedFromId") and "archived_sessions" not in Path(path).parts):
+                    and (row.get("forkedFromId") or fresh) and "archived_sessions" not in Path(path).parts):
                 extra.append(row)
         except (L.PluginError,TypeError,KeyError,OSError,ValueError,AttributeError):
             continue
@@ -108,8 +111,10 @@ def copy_log(source,home,dest):
         temp.unlink(missing_ok=True)
 
 
-def last(app,tid):
+def last(app,tid,*,allow_empty=False):
     turns=app.call("thread/turns/list",dict(threadId=tid,limit=1,sortDirection="desc",itemsView="notLoaded"))["data"]
+    if not turns and allow_empty:
+        return None
     if not turns or turns[0]["status"]=="inProgress":
         raise L.PluginError("Wait for the chat to finish before continuing.")
     return turns[0]["id"]
@@ -123,6 +128,8 @@ def transfer(project,label,tid,automatic=False):
     native.prepare()
     target="API" if label=="Codex" else "Codex"
     src,dst=(d.HOME,native.PROFILE) if target=="API" else (native.PROFILE,d.HOME)
+    if target=="API" and not (dst/"config.toml").is_file():
+        native.prepare_fork()
     if not (dst/"config.toml").is_file():
         raise L.PluginError("Choose Run to set up the API window first.")
     with (native.BASE/"transfer.lock").open("a+b") as lock:
@@ -145,11 +152,12 @@ def transfer(project,label,tid,automatic=False):
                     raise L.PluginError("A parent belongs to a different project.")
                 lineage.append(row)
                 here=row.get("forkedFromId")
-            turn=last(read,tid)
+            turn=last(read,tid,allow_empty=automatic)
         if automatic:
             marker=folder(project,label)/(tid+".json")
             record=json.loads(marker.read_bytes())
-            if label!="API" or not record.get("auto") or record.get("turn")==turn:
+            if (label!="API" or not record.get("auto") or not turn or record.get("turn")==turn
+                    or record.get("workspace",L.digest(projects.norm(workspace)))!=L.digest(projects.norm(workspace))):
                 return {"answer":"No pending changes."}
         directory=folder(project,target)
         directory.mkdir(parents=True,exist_ok=True)
@@ -192,15 +200,27 @@ def disarm(project,tid):
 
 def watch(project,tid):
     """Arm only the selected API branch. The watcher never opens or types into another UI."""
+    import sys
     marker=folder(project,"API")/(check_id(tid)+".json")
     record=json.loads(marker.read_bytes())
     status=json.loads((native.BASE/"status.json").read_bytes())
-    if status.get("state")!="running" or not isinstance(status.get("pid"),int):
-        raise L.PluginError("Window opened. Use Continue in Codex to bring the chat back.")
+    pid=status.get("pid")
+    script=Path(__file__).resolve().with_name("return_watch.py")
+    message="Window opened. Use Continue in Codex to bring the chat back."
+    if (status.get("state")!="running" or type(pid) is not int or not 0<pid<=0xffffffff
+            or not script.is_file()):
+        raise L.PluginError(message)
+    # A long-lived watcher needs the local runtime and profile paths only.
+    keep={"APPDATA","LOCALAPPDATA","USERPROFILE","HOMEDRIVE","HOMEPATH","USERNAME","USERDOMAIN",
+          "SYSTEMROOT","SYSTEMDRIVE","WINDIR","COMSPEC","PATH","PATHEXT","TEMP","TMP","PROGRAMDATA",
+          "PROGRAMFILES","PROGRAMFILES(X86)","CODEX_HOME","CODEX_DISABLE_AUTO_UPDATE"}
+    env={k:v for k,v in d.window_env(d.HOME).items() if k.upper() in keep}
+    env.update(API_IN_CODEX_PROJECT=str(project),API_IN_CODEX_WATCH=tid,API_IN_CODEX_PID=str(pid))
     native.atomic_write(marker,L.encode(dict(record,auto=True)))
-    exe=Path(__file__).resolve().with_name("API in Codex.exe")
-    env=dict(os.environ,API_IN_CODEX_PROJECT=str(project),API_IN_CODEX_WATCH=tid,
-             API_IN_CODEX_PID=str(status["pid"]))
-    subprocess.Popen([str(exe),"--watch"],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                     creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    try:
+        subprocess.Popen([sys.executable,"-I","-B","-X","utf8",str(script)],cwd=script.parent,
+                         env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL,creationflags=host.NO_WINDOW)
+    except OSError:
+        native.atomic_write(marker,L.encode(record))
+        raise L.PluginError(message) from None

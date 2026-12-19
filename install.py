@@ -24,12 +24,10 @@ META = Path(".agents/plugins/marketplace.json")
 PLUGIN = ".codex-plugin/plugin.json"
 FILES = (PLUGIN, "api_in_codex.py", "ledger.py", "openai_api.py", "platform_support.py",
          "updater.py", "assets/app.svg", "desktop.py", "native.py", "projects.py", "handoff.py",
-         "remote.py", "server_run.py", "device_keys.py", "keybox.py", "enrollment.py",
-         "mac_settings.py", "visible.py",
+         "keybox.py", "return_watch.py", "launch.ps1", "web_settings.py",
+         "web_settings.html", "web_settings.css", "web_settings.js",
          "skills/api-in-codex/SKILL.md", "skills/api-in-codex/agents/openai.yaml",
          "skills/api-in-codex-setup/SKILL.md", "skills/api-in-codex-setup/agents/openai.yaml")
-if host.WINDOWS:
-    FILES += ("API in Codex.exe", "ApiInCodexHost.exe")
 
 
 def find_codex():
@@ -74,8 +72,12 @@ def shortcut(cached=None,*,create=False):
         programs=Path(os.environ["APPDATA"])/"Microsoft/Windows/Start Menu/Programs"
         if not (programs/"API in Codex.lnk").exists():
             return
-    target=str(cached/"API in Codex.exe") if cached else ""
+    interpreter=Path(sys.executable).with_name("pythonw.exe")
+    if not interpreter.is_file():
+        interpreter=Path(sys.executable)
+    target=str(interpreter) if cached else ""
     env=dict(os.environ,API_IN_CODEX_SHORTCUT_TARGET=target,
+             API_IN_CODEX_SHORTCUT_SCRIPT=str(cached/"web_settings.py") if cached else "",
              API_IN_CODEX_SHORTCUT_ROOT=str(home/"plugins/cache"/MARKET/"api-in-codex"))
     shell=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
     # No command string is built from project paths or URL parameters.
@@ -87,8 +89,10 @@ $file=Join-Path $folder 'API in Codex.lnk'
 $link=(New-Object -ComObject WScript.Shell).CreateShortcut($file)
 $label="API in Codex - Project picker"
 if(Test-Path -LiteralPath $file) {
-    if($link.Description -ne $label -or -not $link.TargetPath.StartsWith(
-            ($env:API_IN_CODEX_SHORTCUT_ROOT+'\'),[StringComparison]::OrdinalIgnoreCase)){exit 2}
+    $root=$env:API_IN_CODEX_SHORTCUT_ROOT+'\'
+    $legacy=$link.TargetPath.StartsWith($root,[StringComparison]::OrdinalIgnoreCase)
+    $current=$link.Arguments.StartsWith(('-I -B -X utf8 "'+$root),[StringComparison]::OrdinalIgnoreCase)
+    if($link.Description -ne $label -or -not ($legacy -or $current)){exit 2}
 }
 if(-not $env:API_IN_CODEX_SHORTCUT_TARGET) {
     if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}
@@ -97,7 +101,7 @@ if(-not $env:API_IN_CODEX_SHORTCUT_TARGET) {
 $link.TargetPath=$env:API_IN_CODEX_SHORTCUT_TARGET
 $link.WorkingDirectory=[Environment]::GetFolderPath('MyDocuments')
 $link.Description=$label
-$link.Arguments='--projects'
+$link.Arguments='-I -B -X utf8 "'+$env:API_IN_CODEX_SHORTCUT_SCRIPT+'" projects'
 $link.Save()
 """
     try:
@@ -105,7 +109,7 @@ $link.Save()
                               env=env,stdin=subprocess.DEVNULL,capture_output=True,
                               creationflags=host.NO_WINDOW,timeout=15)
         if result.returncode:
-            print("Start Menu shortcut unchanged. Use the installed settings window.")
+            print("Start Menu shortcut unchanged. Use @API in Codex in a local chat.")
     except (OSError,subprocess.TimeoutExpired):
         print("Start Menu shortcut unavailable. Use the installed settings window.")
 
@@ -138,7 +142,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.14.2":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.16.0":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint
@@ -162,8 +166,7 @@ def verify(content, target, version):
             file = path / name
             if not file.is_file() or file.read_bytes() != data:
                 raise RuntimeError("The installed file does not match this release: " + name)
-    cmd = ([str(cached/"ApiInCodexHost.exe")] if host.WINDOWS else
-           [sys.executable, "-I", "-B", "-X", "utf8", str(cached/"api_in_codex.py")])
+    cmd=[sys.executable,"-I","-B","-X","utf8",str(cached/"api_in_codex.py")]
     result = subprocess.run(cmd + ["status"], cwd=DATA,
                             stdin=subprocess.DEVNULL, capture_output=True, timeout=35,
                             creationflags=host.NO_WINDOW)
@@ -218,27 +221,6 @@ def install(content, target, manifest, version):
         raise
 
 
-def set_server_key():
-    """Private, interactive terminal setup. Never take a secret from argv or a pipe."""
-    if not sys.stdin.isatty() or not sys.stderr.isatty():
-        raise RuntimeError("Use an interactive terminal on the host. Never send a key in chat.")
-    import getpass
-    import warnings
-    import ledger
-    state=ledger.state()
-    if state["ready"] and input("Replace the saved project key on this device? [y/N] ").strip().lower()!="y":
-        print("Existing key kept.")
-        return
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error",getpass.GetPassWarning)
-            key=getpass.getpass("Project key (input hidden)  ")
-        ledger.preferences({"action":"save","revision":state["revision"],"key":key})
-    except (EOFError,getpass.GetPassWarning,ledger.PluginError):
-        raise RuntimeError("Key was not saved. Check your terminal, key and active requests.") from None
-    print("Project key saved for this user.")
-
-
 def main(action):
     if sys.version_info < ((3, 11) if (host.WINDOWS or host.MAC) else (3, 10)):
         raise RuntimeError("Python 3.11+ on Windows and Mac or Python 3.10+ on Linux is required.")
@@ -255,43 +237,27 @@ def main(action):
         shortcut()
         print("Unregistered. Your saved key and output files were kept.")
         return
-    if action == "server-key":
-        return set_server_key()
     content, target, manifest, version = read_package()
     if action == "verify":
         verify(content, target, version)
         return
     if not (host.WINDOWS or host.MAC or sys.platform=="linux"):
         raise RuntimeError("Use Windows, macOS or Linux.")
-    if action not in ("install", "install-quiet", "install-receiver", "install-shortcut"):
-        raise RuntimeError("Use install, install-quiet, install-receiver, verify or remove.")
+    if action not in ("install", "install-quiet", "install-shortcut"):
+        raise RuntimeError("Use install, install-quiet, install-shortcut, verify or remove.")
     cached=install(content,target,manifest,version)
     if host.WINDOWS:
         shortcut(cached,create=action=="install-shortcut")
-    if action=="install-receiver":
-        print("Receive mode · if needed, one ordinary Codex turn creates a device setup chat.",flush=True)
-        cmd=([str(cached/"ApiInCodexHost.exe")] if host.WINDOWS else
-             [sys.executable,"-I","-B","-X","utf8",str(cached/"api_in_codex.py")])
-        result=subprocess.run(cmd+["remote-prepare"],cwd=DATA,stdin=subprocess.DEVNULL,
-                              capture_output=True,timeout=180,creationflags=host.NO_WINDOW)
-        answer=json.loads(result.stdout)
-        if result.returncode or answer.get("error"):
-            raise RuntimeError("Installed. "+answer.get("error","Could not prepare a device invitation."))
-        print(answer["answer"])
-        if not answer["configured"]:
-            print("Fingerprint",answer["fingerprint"])
-            print("Setup chat",answer["link"])
-        return
     if not (host.WINDOWS or host.MAC):
-        print("Server commands installed. Use @API in Codex remote status in a connected chat.")
+        print("Plugin verified. The local desktop launcher requires Windows or macOS.")
         return
     sys.path.insert(0,str(cached))
     import ledger
+    import desktop
     ready=ledger.state()["ready"]
     if not ready and action=="install":
-        cmd=([str(cached/"API in Codex.exe")] if host.WINDOWS else
-             [sys.executable,"-I","-B","-X","utf8",str(cached/"mac_settings.py")])
-        window=subprocess.Popen(cmd,cwd=Path.home(),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+        cmd=[sys.executable,"-I","-B","-X","utf8",str(cached/"web_settings.py"),"local"]
+        window=subprocess.Popen(cmd,cwd=Path.home(),env=desktop.window_env(desktop.HOME),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,creationflags=host.NO_WINDOW)
         try:
             if window.wait(timeout=0.6):

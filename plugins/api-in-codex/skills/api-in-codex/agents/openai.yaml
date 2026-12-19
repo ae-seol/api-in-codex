@@ -1,5 +1,5 @@
 interface:
   display_name: "API in Codex"
-  short_description: "Open a local or paired API session"
+  short_description: "Open a local Project API window"
 policy:
   allow_implicit_invocation: false

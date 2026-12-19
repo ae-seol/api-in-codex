@@ -26,28 +26,10 @@ MARKER="# API in Codex · isolated desktop"
 
 def installed_app():
     if host.MAC:
-        import plistlib
         for bundle in host.mac_bundles():
-            try:
-                contents=bundle/"Contents"
-                info=plistlib.loads((contents/"Info.plist").read_bytes())
-                if info.get("CFBundleIdentifier") not in ("com.openai.codex","com.openai.chat"):
-                    continue
-                name=info["CFBundleExecutable"]
-                if name not in ("ChatGPT","Codex"):
-                    continue
-                path=contents/"MacOS"/name
-                if (not path.is_file() or path.resolve()!=path or not os.access(path,os.X_OK)
-                        or not any(p.is_file() for p in host.bundled_cli(bundle))):
-                    continue
-                # Only launch a signed desktop bundle in an Applications folder.
-                test=subprocess.run(["/usr/bin/codesign","--verify","--strict",
-                                     '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"',
-                                     str(bundle)],stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
-                if test.returncode==0:
-                    return path
-            except (KeyError,OSError,ValueError,plistlib.InvalidFileException,subprocess.TimeoutExpired):
-                continue
+            path=host.mac_executable(bundle)
+            if path:
+                return path
         raise L.PluginError("A signed Codex desktop app is required in Applications.")
     if not host.WINDOWS:
         raise L.PluginError("Use the desktop launcher on Windows or macOS.")
@@ -254,14 +236,48 @@ def send_result(**data):
     print(json.dumps(data),flush=True)
 
 
-def open_devices(ref=None):
-    """Only the main, signed-in desktop can select its paired remote computers."""
-    if ref is not None and ref not in {row["ref"] for row in projects.remote_projects(d.HOME)}:
-        raise L.PluginError("Remote project changed. Refresh the project list.")
-    subprocess.Popen([str(installed_app()),"codex://settings/connections/devices"],
-                     cwd=d.HOME,env=d.window_env(d.HOME),stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    return {"answer":"Device settings opened. Use the project picker in the signed-in app to start a remote chat."}
+def new_return_chat(project):
+    # A blank desktop chat is not durable until named. Never guess which chat
+    # appeared most recently. Verify the saved ID in an independent RPC process.
+    from datetime import datetime
+    import handoff
+
+    class Starter(projects.ProjectClient):
+        methods=("initialize","initialized","thread/start","thread/read","thread/name/set")
+
+    def verify(row,tid):
+        if (row.get("id")!=tid or row.get("modelProvider")!=PROVIDER
+                or not Path(row["cwd"]).samefile(project) or row.get("forkedFromId")):
+            raise L.PluginError("Could not verify a new API chat in the selected folder.")
+
+    with Starter(PROFILE) as app:
+        row=app.call("thread/start",dict(cwd=str(project),threadSource="user",modelProvider=PROVIDER))["thread"]
+        tid=handoff.check_id(row.get("id"))
+        verify(row,tid)
+        app.call("thread/name/set",dict(threadId=tid,name=datetime.now().strftime("API · %Y-%m-%d %H:%M:%S")))
+    with Starter(PROFILE) as check:
+        saved=check.call("thread/read",dict(threadId=tid,includeTurns=False))["thread"]
+        verify(saved,tid)
+    directory=handoff.folder(project,"API")
+    directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+    atomic_write(directory/(tid+".json"),L.encode(dict(parent=None,turn=None,auto=False,
+                 workspace=L.digest(projects.norm(project)))))
+    return tid
+
+
+def prepare_fork():
+    """Prepare the local catalog on a first launch started with Continue."""
+    prepare()
+    if (PROFILE/"config.toml").exists():
+        return
+    with (BASE/"instance.lock").open("a+b") as lock:
+        try:
+            host.lock_file(lock)
+        except OSError:
+            raise L.PluginError("Wait for the API window to finish starting.") from None
+        if not (PROFILE/"config.toml").exists():
+            with d.Server((d.LOOPBACK,0),d.Handler) as stub:
+                configure(PROFILE,stub,model_catalog())
 
 
 def run():
@@ -271,8 +287,15 @@ def run():
     project=Path.cwd().resolve()
     thread=req.get("id")
     label=req.get("profile","API")
+    if label not in ("API","Codex") or (label=="Codex" and not thread):
+        raise L.PluginError("Select a local chat.")
+    auto=req.get("auto") is True and host.WINDOWS and not thread
     if thread:
         projects.check_chat(PROFILE,project,label,thread)
+    def opened(message,**info):
+        if auto:
+            info["returnThread"]=thread
+        send_result(answer=message+("chat reopened" if req.get("id") else "new chat requested"),**info)
     app=installed_app()
     if label=="Codex":
         activate(app,project,thread,main=True)
@@ -285,12 +308,16 @@ def run():
         try:
             host.lock_file(lock)
         except OSError:
+            if auto:
+                thread=new_return_chat(project)
             activate(app,project,thread)
-            send_result(answer="API · existing profile · "+("chat reopened" if thread else "new chat requested"))
+            opened("API · existing profile · ")
             return
         rows=model_catalog()
         with d.Server((d.LOOPBACK,0),d.Handler) as server:
             configure(PROFILE,server,rows)
+            if auto:
+                thread=new_return_chat(project)
             status={"state":"starting","models":len(rows),"pickerChoices":len(server.routes),"provider":PROVIDER,
                     "pid":0,"requests":0,"completed":0}
             report(status)
@@ -313,7 +340,7 @@ def run():
                 try:
                     process.wait(timeout=2)
                 except subprocess.TimeoutExpired:
-                    send_result(answer="API · profile started · "+("chat reopened" if thread else "new chat requested"),models=len(rows))
+                    opened("API · profile started · ",models=len(rows))
                 else:
                     raise L.PluginError("The desktop process exited. Check the installed Codex app.")
                 code=process.wait()

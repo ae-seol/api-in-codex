@@ -28,13 +28,16 @@ class ProjectClient:
         env={k:v for k,v in os.environ.items() if not k.upper().startswith(("CODEX_","OPENAI_","API_IN_CODEX","CHATGPT_"))
              and not any(s in k.upper() for s in ("API_KEY","TOKEN","PASSWORD","SECRET"))}
         env.update(CODEX_HOME=str(self.home), CODEX_SQLITE_HOME=str(self.home), CODEX_DISABLE_AUTO_UPDATE="1")
-        self.process=subprocess.Popen([str(d.codex_executable()),"app-server","--listen","stdio://"],
+        args=[str(d.codex_executable()),"app-server","--listen","stdio://"]
+        # No plugin catalog or startup sync is needed for metadata operations.
+        args+=["--disable","plugins"]
+        self.process=subprocess.Popen(args,
             cwd=self.home,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
             encoding="utf8",creationflags=host.NO_WINDOW)
         self.timer=threading.Timer(100,self.process.kill)
         self.timer.start()
         try:
-            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.14.2"),
+            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.16.0"),
                                         capabilities=dict(experimentalApi=True)))
             self.call("initialized",{},False)
             return self
@@ -106,7 +109,7 @@ def wsl_distros():
 def path_type(value):
     if not isinstance(value,str) or any(ord(c)<32 for c in value):
         return None
-    if host.MAC:
+    if not host.WINDOWS:
         return "Local" if value.startswith("/") and not value.startswith("//") else None
     clean=value.removeprefix("\\\\?\\").replace("/","\\")
     if re.match(r"^[A-Za-z]:\\",clean) and ":" not in clean[2:]:
@@ -120,7 +123,7 @@ def local_root(value):
     kind=path_type(value)
     if not kind:
         return None
-    clean=value if host.MAC else value.removeprefix("\\\\?\\").replace("/","\\")
+    clean=value if not host.WINDOWS else value.removeprefix("\\\\?\\").replace("/","\\")
     if kind=="WSL" and WSL.fullmatch(clean)[1].casefold() not in {v.casefold() for v in wsl_distros()}:
         return None
     root=Path(clean)
@@ -130,30 +133,29 @@ def local_root(value):
     return resolved if path_type(resolved) in ("Local","WSL") else None
 
 
-REMOTE_HOST=re.compile(r"remote-control:[A-Za-z0-9_-]{1,160}")
-
-
-def remote_entries(home):
-    """Read paired project metadata. Paths on another computer are never resolved here."""
-    rows=_local_metadata(home,("remote-projects",)).get("remote-projects")
-    result=[]
-    for row in rows if isinstance(rows,list) else []:
-        if not isinstance(row,dict):
+def resolve_link(value):
+    """Open only a locally indexed Codex chat. Never use link parameters as instructions."""
+    if not isinstance(value,str):
+        raise L.PluginError("Paste a local chat link.")
+    prefix="codex://threads/"
+    tid=value.removeprefix(prefix)
+    if not value.startswith(prefix) or not L.THREAD.fullmatch(tid):
+        raise L.PluginError("Paste a local chat link without prompts or remote devices.")
+    import native
+    for home,label in ((d.HOME,"Codex"),(native.PROFILE,"API")):
+        if not home.is_dir():
             continue
-        device,path,label=row.get("hostId"),row.get("remotePath"),row.get("label")
-        if not (isinstance(device,str) and REMOTE_HOST.fullmatch(device) and
-                isinstance(path,str) and 0<len(path)<2048 and not L.SECRET.search(path)):
+        try:
+            with ProjectClient(home) as app:
+                row=app.call("thread/read",{"threadId":tid,"includeTurns":False})["thread"]
+            if row.get("id")!=tid or (row.get("modelProvider")==native.PROVIDER)!=(label=="API"):
+                continue
+            path=local_root(row.get("cwd"))
+            if path and Scope(path,[],_local_metadata(home)).match(row):
+                return {"kind":"local","id":tid,"path":path,"profile":label}
+        except (L.PluginError,OSError,ValueError,KeyError,TypeError):
             continue
-        name=label.strip() if isinstance(label,str) and label.strip() else "Remote project"
-        if L.SECRET.search(name) or any(ord(c)<32 for c in path+name):
-            continue
-        result.append((L.digest(device+"\n"+path),device,path,name[:100],row.get("id")))
-    return result
-
-
-def remote_projects(home):
-    return [dict(kind="Remote",name=name,path=path,ref=ref,device=L.digest(device)[:6])
-            for ref,device,path,name,_ in remote_entries(home)]
+    raise L.PluginError("Local chat unavailable. Check the folder or refresh the chat list.")
 
 
 def saved_projects(home):
@@ -167,7 +169,7 @@ def saved_projects(home):
 
 
 def choices(profile):
-    """Match projects by normalized root, keeping remote device entries in a separate namespace."""
+    """Collect saved folders on this computer and its installed WSL distributions."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         lists=[pool.submit(saved_projects,home) for home in (d.HOME,profile)]
         wsl=pool.submit(wsl_distros)
@@ -187,7 +189,6 @@ def choices(profile):
             path="\\\\wsl.localhost\\"+distro+"\\"
             if norm(path) not in seen:
                 result.append(dict(kind="WSL",name=distro,path=path))
-        result.extend(remote_projects(d.HOME))
         return result
 
 

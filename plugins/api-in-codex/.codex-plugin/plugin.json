@@ -1,13 +1,13 @@
 {
   "name": "api-in-codex",
-  "version": "0.14.2",
-  "description": "Start an API chat or relay text through a paired computer.",
+  "version": "0.16.0",
+  "description": "Start or continue a local project chat in the official desktop app with your OpenAI API key.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",
   "interface": {
     "displayName": "API in Codex",
-    "shortDescription": "Local and remote API chats",
-    "longDescription": "Open a local API desktop or a separate Remote window. Choose a paired chat for a server API session. Approve encrypted key copies individually.",
+    "shortDescription": "Local project chats with your API key",
+    "longDescription": "Choose a folder, start a new API chat or fork an existing conversation. The API window has its own profile and model picker.",
     "category": "Developer Tools",
     "composerIcon": "./assets/app.svg",
     "logo": "./assets/app.svg",

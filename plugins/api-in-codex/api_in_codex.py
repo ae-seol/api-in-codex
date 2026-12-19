@@ -1,8 +1,7 @@
-"""Explicit launcher and opt-in remote commands. No prompt hooks."""
+"""Launch the local settings or the official app. No prompt hooks."""
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import queue
 import subprocess
@@ -12,12 +11,12 @@ import threading
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT))
 import ledger as L
+import desktop
 import platform_support as host
 import updater
 import native
 import projects
 import handoff
-import remote
 
 
 def project_path(value):
@@ -27,29 +26,20 @@ def project_path(value):
     return Path(path)
 
 
-def settings(chats=False):
+def settings(chats=False,projects=False):
     if not (host.WINDOWS or host.MAC):
         raise L.PluginError("Use a Windows or Mac desktop.")
-    args=([str(ROOT/"API in Codex.exe")] if host.WINDOWS else
-          [sys.executable,"-I","-B","-X","utf8",str(ROOT/"mac_settings.py")])
-    env=dict(os.environ,API_IN_CODEX_PROJECT=str(Path.cwd()))
-    child=subprocess.Popen(args+(["--chats"] if chats else []),cwd=ROOT,env=env,
-                           stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                           creationflags=host.NO_WINDOW)
-    try:
-        if child.wait(.7):
-            raise L.PluginError("Could not open API in Codex.")
-    except subprocess.TimeoutExpired:
-        pass
-    return {"answer":"API · project chats opened" if chats else "API · settings opened"}
+    import web_settings
+    return web_settings.launch(chats=chats,projects=projects)
 
 
-def launch(project,profile="API",thread=None):
+def launch(project,profile="API",thread=None,*,auto=False):
     if not (host.WINDOWS or host.MAC):
         raise L.PluginError("Use a Windows or Mac desktop.")
-    request={"action":"open","profile":profile,"id":thread}
+    request={"action":"open","profile":profile,"id":thread,"auto":auto is True and host.WINDOWS}
     child=subprocess.Popen([sys.executable,"-I","-B","-X","utf8",str(ROOT/"native.py")],
-                           cwd=project,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                           cwd=project,env=desktop.window_env(desktop.HOME),
+                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL,creationflags=host.NO_WINDOW)
     child.stdin.write(L.encode(request)+b"\n")
     child.stdin.close()
@@ -62,30 +52,21 @@ def launch(project,profile="API",thread=None):
     child.stdout.close()
     if not line:
         raise L.PluginError("Could not start the API profile.")
-    return json.loads(line)
+    result=json.loads(line)
+    tid=result.pop("returnThread",None)
+    if tid and not result.get("error") and auto and profile=="API" and not thread and host.WINDOWS:
+        handoff.watch(project,tid)
+    return result
 
 
 def preferences(data):
     action=data.get("action")
-    if action=="device-setup":
-        return remote.device_setup(data.get("ref"),data.get("waiting"))
     if action=="resolve-link":
-        return remote.resolve_link(data.get("link"))
-    if action=="remote-chats":
-        return {"chats":remote.chats(data.get("ref"))}
-    if action=="remote-open":
-        return remote.launch(data.get("ref"),data.get("id"),data.get("intent"),
-                             separate=data.get("separate",True) is not False,pasted=data.get("link"),
-                             reply=data.get("reply"),check=data.get("check") is True,
-                             activate=data.get("activate") is True,invitation=data.get("invitation"),
-                             speed=data.get("speed"))
+        return projects.resolve_link(data.get("link"))
     if action=="projects":
         return {"projects":projects.choices(native.PROFILE)}
     if action=="folder":
         return {"path":str(project_path(data.get("project")))}
-    if action=="devices":
-        # The signed-in desktop owns pairing and host selection. No project API key is needed.
-        return native.open_devices(data.get("ref"))
     if action in ("branch","return"):
         project=project_path(data.get("project"))
         label=data.get("profile")
@@ -114,7 +95,7 @@ def preferences(data):
             if not data.get("id") or data.get("profile") not in ("Codex","API"):
                 raise L.PluginError("Select a project chat.")
             return launch(project,data["profile"],data["id"])
-        return launch(project)
+        return launch(project,auto=data.get("auto",True) is True)
     if action in ("save","forget"):
         L.preferences(data)
     elif action!="read":
@@ -123,21 +104,9 @@ def preferences(data):
 
 
 def main(op):
-    if op=="share":
-        import device_keys
-        return device_keys.terminal_share()
-    if op.startswith("remote-"):
-        import server_run
-        return server_run.command(op)
     if op=="diagnose":
         return projects.diagnose(native.PROFILE,project_path(str(Path.cwd())))
-    if op=="receipts":
-        import visible
-        return visible.receipts()
     if op=="status":
-        if not (host.WINDOWS or host.MAC):
-            import server_run
-            return server_run.command("remote-status")
         result={"answer":"API in Codex · "+("key saved" if L.state()["ready"] else "key required")}
         result.update(native.status())
         return result
@@ -145,15 +114,12 @@ def main(op):
         return updater.update()
     if op=="preferences":
         return preferences(json.loads(sys.stdin.buffer.read(16384).decode("utf-8-sig")))
-    if not (host.WINDOWS or host.MAC) and op in ("run","window","connect","setup","settings","chats"):
-        import server_run
-        return server_run.command("remote-settings")
     if op in ("run","window"):
         if not L.state()["ready"]:
             return settings()
-        return launch(project_path(str(Path.cwd())))
-    if op in ("connect","setup","settings","chats"):
-        return settings(op=="chats")
+        return launch(project_path(str(Path.cwd())),auto=True)
+    if op in ("connect","setup","settings","chats","projects"):
+        return settings(op=="chats",projects=op=="projects")
     if op=="hook":
         return {}
     return {"answer":"@API in Codex · settings | run | chats | status | diagnose"}

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>API in Codex</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/settings.css">
+  <script src="/settings.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="/logo.svg" width="42" height="42" alt="">
+      <div class="grow"><h1>API in Codex</h1><p id="subtitle">Settings</p></div>
+      <button class="icon" id="close" title="Close settings" aria-label="Close settings" hidden>×</button>
+    </header>
+    <p id="loading" role="status">Opening settings…</p>
+    <fieldset id="app" hidden>
+      <div class="row"><h2>Project</h2><button id="change" class="quiet">Change</button></div>
+      <div id="project" class="row surface">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 9h20"/>
+        </svg>
+        <div class="grow"><strong id="projectName"></strong><p id="projectPath"></p></div>
+      </div>
+
+      <section id="picker" hidden>
+        <input id="search" type="search" placeholder="Search, enter a folder or paste a chat link" maxlength="2048" aria-label="Find a project" autocomplete="off" spellcheck="false">
+        <div id="projects" class="list" role="group" aria-label="Projects"></div>
+        <p id="pickerNote"></p>
+        <button id="selectProject" class="primary wide">Use project</button>
+      </section>
+
+      <section id="settings">
+        <section id="keyPanel">
+          <div class="row">
+            <h2>Project key</h2><span id="keyState" class="muted grow"></span>
+            <button class="quiet" id="edit">Edit</button>
+          </div>
+          <div id="entry" class="row compact">
+            <input id="key" type="password" class="grow" maxlength="512" placeholder="sk-proj-…" aria-label="Project key" spellcheck="false" autocapitalize="off" autocomplete="new-password" data-1p-ignore data-lpignore="true">
+            <button id="save">Save</button>
+            <button id="forget" hidden>Forget</button>
+          </div>
+          <p id="speedNotice"></p>
+        </section>
+
+        <div class="segments" role="group" aria-label="Chat">
+          <button id="newLocal" aria-pressed="true">New chat</button>
+          <button id="continueLocal" aria-pressed="false">Continue</button>
+        </div>
+        <section id="newPanel">
+          <label class="check" id="newReturnRow" hidden><input type="checkbox" id="newAutoReturn" checked>Return as a new Codex chat when the API window closes</label>
+          <button id="run" class="primary wide">Run ↗</button>
+        </section>
+        <section id="chatsPanel" hidden>
+          <div class="row">
+            <h2>Project chats</h2><span class="muted grow" id="chatCount"></span>
+            <button class="quiet" id="refreshChats" title="Reload the chat list">Refresh</button>
+            <button class="quiet" id="rescanChats" title="Look for chats missing from the list">Rescan</button>
+          </div>
+          <div id="chatList" class="list" role="group" aria-label="Project chats"></div>
+          <label class="check"><input type="checkbox" id="unassigned">Include unassigned chats</label>
+          <label class="check" id="returnRow" hidden><input type="checkbox" id="autoReturn" checked>Return as a new Codex chat when the API window closes</label>
+          <p id="chatHint"></p>
+          <div class="row actions">
+            <button id="openChat" class="grow">Open original</button>
+            <button id="forkChat" class="primary grow">Fork to API</button>
+          </div>
+        </section>
+      </section>
+    </fieldset>
+    <p id="message" role="status" aria-live="polite" hidden></p>
+  </main>
+</body>
+</html>

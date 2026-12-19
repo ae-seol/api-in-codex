@@ -1,0 +1,95 @@
+"""Real Mac integration checks for an isolated, ephemeral GitHub-hosted VM only."""
+import io
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+from unittest.mock import patch
+
+
+def main(action):
+    if (sys.platform!="darwin" or os.getenv("RUNNER_ENVIRONMENT")!="github-hosted"
+            or os.getenv("GITHUB_ACTIONS")!="true" or not Path.home().name.startswith("aic-ci-")):
+        raise SystemExit("This check only runs in the disposable CI home on macOS.")
+    plugin=Path(os.environ["TEST_PLUGIN"]).resolve()
+    assert plugin.is_relative_to(Path.home()/".codex/plugins/cache")
+    sys.path.insert(0,str(plugin))
+    import desktop as d
+    import keybox
+    import ledger as L
+    import native as n
+    assert d.HOME==Path.home()/".codex"
+    if action=="store":
+        assert not L.state()["ready"]
+        key="sk-proj-"+secrets.token_hex(20)
+        L.preferences(dict(action="save",revision=0,key=key))
+        with L.db() as db:
+            record=L.get(db,"key")
+            assert record.startswith(keybox._KEYCHAIN_V1) and key.encode() not in record
+        assert not (Path.home()/".config/api-in-codex/local.wrap").exists()
+        (Path.home()/"check").write_text(L.digest(key))
+        print("Synthetic credential saved with Keychain and libsodium")
+    elif action=="read":
+        key=L.begin("test",L.state()["revision"])
+        assert secrets.compare_digest(L.digest(key),(Path.home()/"check").read_text())
+        L.finish("test","done")
+        L.preferences(dict(action="forget",revision=L.state()["revision"]))
+        assert not L.state()["ready"]
+        print("New process decrypted the fixture and removed it")
+    elif action=="window":
+        app=n.installed_app()
+        assert app.is_relative_to(Path.home()/"Applications")
+        with patch("os.get_exec_path",return_value=[]):
+            cli=d.codex_executable()
+            assert cli.is_relative_to(app.parents[1])
+            subprocess.run([str(cli),"--version"],check=True)
+        print("::notice::Verified signed desktop app and its CLI",flush=True)
+        project=Path.home()/"Project & sample"
+        project.mkdir()
+        os.chdir(project)
+        # Keep the real app, model catalog, profile and launcher. Disable inference.
+        launched=[]
+        start=subprocess.Popen
+        def child(args,**options):
+            proc=start(args,**options)
+            if args[0]==str(app):
+                launched.append(proc)
+                assert args==n.arguments(app,project)
+                assert options["env"]["CODEX_HOME"]==str(n.PROFILE)
+                assert options["env"]["CODEX_ELECTRON_USER_DATA_PATH"]==str(n.UI)
+            return proc
+        def blocked(*args):
+            raise L.PluginError("Inference disabled in CI.")
+        def observe(**result):
+            assert len(launched)==1 and "error" not in result
+            proc=launched[0]
+            try:
+                status=json.loads((n.BASE/"status.json").read_bytes())
+                assert proc.pid==status["pid"] and status["provider"]==n.PROVIDER
+                probe=Path(os.environ["RUNNER_TEMP"])/"check-window"
+                subprocess.run([str(probe),str(proc.pid)],timeout=50,check=True)
+                assert proc.poll() is None and any(n.UI.iterdir())
+                assert (n.PROFILE/"config.toml").is_file()
+                print("::notice::Verified isolated app process, user data and window",flush=True)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(12)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+        command=io.TextIOWrapper(io.BytesIO(b'{"action":"open","profile":"API"}\n'))
+        with patch.object(L,"state",return_value={"ready":True}),patch.object(d.Server,"client",blocked),\
+                patch.object(subprocess,"Popen",child),patch.object(sys,"stdin",command),\
+                patch.object(n,"send_result",observe):
+            n.run()
+        assert len(launched)==1 and json.loads((n.BASE/"status.json").read_bytes())["state"]=="closed"
+        assert not (d.HOME/"auth.json").exists()
+    else:
+        raise ValueError("Unknown CI check")
+
+
+if __name__=="__main__":
+    main(sys.argv[1])

@@ -1,4 +1,4 @@
-"""Small bindings to the authenticated boxes provided by libsodium 1.0.22."""
+"""Local credential protection on macOS and Linux. Windows uses DPAPI."""
 from __future__ import annotations
 
 import ctypes as ct
@@ -20,8 +20,6 @@ import platform_support as host
 # Fetch only on first use. Verify the archive and the exact platform binary.
 ARCHIVE = "f66eac31ea413c1d5d068b46ade11d3295c86ec9d6cd29ff158ba58ef51db51a"
 BINARIES = {
-    "win-x64": "64a1f143868309069f0a0a3c8141c0853c4f17243ddf734e92b11c5411739771",
-    "win-arm64": "1616d5625f8721c9914ee7276f3ce63bc873eab530dfcf04e8c4184e2e77052c",
     "linux-x64": "963416833246938fd6983e4aa96248dbccb2f95b30095c4a94678d6fb903404b",
     "linux-arm64": "54f416a70e0d982a63e7f2402ff6f2a8666bf0a430404a4205ed8eee1868b9db",
     "osx-x64": "337dd2134ad26cf76bf585c0d2e22520ec409d518308f8d89b77eaad3b51f46b",
@@ -58,11 +56,11 @@ def download():
 
 def runtime():
     arch={"amd64":"x64","x86_64":"x64","aarch64":"arm64","arm64":"arm64"}.get(platform.machine().lower())
-    target=("win-" if host.WINDOWS else "osx-" if host.MAC else "linux-")+(arch or "")
+    target=("osx-" if host.MAC else "linux-")+(arch or "")
     if target not in BINARIES or ct.sizeof(ct.c_void_p)!=8:
-        raise L.PluginError("Key transfer requires 64-bit Windows, Linux or macOS on x64 or ARM64.")
+        raise L.PluginError("Use a 64-bit Python runtime on x64 or ARM64.")
     root=private_dir(private_dir(L.HOME)/"sodium-1.0.22")
-    name="libsodium.dll" if host.WINDOWS else "libsodium.dylib" if host.MAC else "libsodium.so"
+    name="libsodium.dylib" if host.MAC else "libsodium.so"
     path=root/name
     expected=BINARIES[target]
     if not path.exists():
@@ -96,72 +94,85 @@ def sodium():
     if lib.sodium_init()<0:
         raise L.PluginError("Could not initialize encryption.")
     ptr=ct.c_void_p
-    lib.crypto_box_keypair.argtypes=[ptr,ptr]
-    lib.crypto_box_seal.argtypes=[ptr,ptr,ct.c_ulonglong,ptr]
-    lib.crypto_box_seal_open.argtypes=[ptr,ptr,ct.c_ulonglong,ptr,ptr]
-    for prefix in ("crypto_box","crypto_secretbox"):
-        args=[ptr,ptr,ct.c_ulonglong,ptr,ptr]+([ptr] if prefix=="crypto_box" else [])
-        for suffix in ("_easy","_open_easy"):
-            getattr(lib,prefix+suffix).argtypes=args
+    lib.crypto_secretbox_easy.argtypes=[ptr,ptr,ct.c_ulonglong,ptr,ptr]
+    lib.crypto_secretbox_open_easy.argtypes=[ptr,ptr,ct.c_ulonglong,ptr,ptr]
     return lib
 
 
-def pair():
-    public,private=ct.create_string_buffer(32),ct.create_string_buffer(32)
-    try:
-        if sodium().crypto_box_keypair(public,private)!=0:
-            raise L.PluginError("Could not create a transfer offer.")
-        return public.raw,private.raw
-    finally:
-        ct.memset(private,0,32)
-
-
-def box(data,key,peer=None,*,opening=False):
-    if not isinstance(data,bytes) or not isinstance(key,bytes) or len(key)!=32 or (
-            peer is not None and (not isinstance(peer,bytes) or len(peer)!=32)):
-        raise L.PluginError("Invalid encryption parameters.")
-    if opening and len(data)<=40 or not 0<len(data)<=16384:
-        raise L.PluginError("Invalid protected message.")
-    prefix="crypto_box" if peer is not None else "crypto_secretbox"
-    op=getattr(sodium(),prefix+("_open_easy" if opening else "_easy"))
+def box(data,key,*,opening=False):
+    if (not isinstance(data,bytes) or not isinstance(key,bytes) or len(key)!=32
+            or not (40 if opening else 0)<len(data)<=16384):
+        raise L.PluginError("Invalid protected record.")
+    op=sodium().crypto_secretbox_open_easy if opening else sodium().crypto_secretbox_easy
     nonce,body=(data[:24],data[24:]) if opening else (secrets.token_bytes(24),data)
     result=ct.create_string_buffer(len(body)+(-16 if opening else 16))
     try:
-        params=(peer,key) if peer is not None else (key,)
-        if op(result,body,len(body),nonce,*params)!=0:
-            raise L.PluginError("Authentication failed. Check the selected device and request.")
+        if op(result,body,len(body),nonce,key)!=0:
+            raise L.PluginError("Could not authenticate the local key record.")
         return (b"" if opening else nonce)+result.raw
     finally:
         ct.memset(result,0,len(result))
 
 
-def sealed(data,public,private=None):
-    """libsodium sealed boxes for a single recipient, with a fresh ephemeral sender."""
-    if (not isinstance(data,bytes) or not 0<len(data)<=2048 or not isinstance(public,bytes)
-            or len(public)!=32 or private is not None and
-            (not isinstance(private,bytes) or len(private)!=32 or len(data)<=48)):
-        raise L.PluginError("Invalid device package.")
-    out=ct.create_string_buffer(len(data)+(48 if private is None else -48))
+_KEYCHAIN_TAG=b"API-in-Codex:Keychain:"
+_KEYCHAIN_V1=_KEYCHAIN_TAG+b"1\0"
+_ITEM_NOT_FOUND=-25300
+_DUPLICATE_ITEM=-25299
+
+
+@lru_cache(maxsize=1)
+def _security():
+    # Cache only the bindings. Every access must still go through Keychain.
     try:
-        if private is None:
-            status=sodium().crypto_box_seal(out,data,len(data),public)
-        else:
-            status=sodium().crypto_box_seal_open(out,data,len(data),public,private)
-        if status:
-            raise L.PluginError("Cannot verify the device package.")
-        return out.raw
+        api=ct.CDLL("/System/Library/Frameworks/Security.framework/Security")
+        ptr,size=ct.c_void_p,ct.c_uint32
+        selector=[ptr,size,ct.c_char_p,size,ct.c_char_p]
+        api.SecKeychainFindGenericPassword.argtypes=selector+[ct.POINTER(size),ct.POINTER(ptr),ct.POINTER(ptr)]
+        api.SecKeychainAddGenericPassword.argtypes=selector+[size,ptr,ct.POINTER(ptr)]
+        api.SecKeychainItemFreeContent.argtypes=[ptr,ptr]
+        for fn in (api.SecKeychainFindGenericPassword,api.SecKeychainAddGenericPassword,api.SecKeychainItemFreeContent):
+            fn.restype=ct.c_int32
+        return api
+    except (OSError,AttributeError):
+        raise L.PluginError("macOS Keychain is unavailable.") from None
+
+
+def _keychain_key(create):
+    api=_security()
+    service,account=b"API in Codex",b"local.wrap.v1"
+    selector=(None,len(service),service,len(account),account)
+    size,raw=ct.c_uint32(),ct.c_void_p()
+    status=api.SecKeychainFindGenericPassword(*selector,ct.byref(size),ct.byref(raw),None)
+    if status==_ITEM_NOT_FOUND and create:
+        candidate=ct.create_string_buffer(secrets.token_bytes(32),32)
+        try:
+            status=api.SecKeychainAddGenericPassword(*selector,32,candidate,None)
+        finally:
+            ct.memset(candidate,0,32)
+        if status in (0,_DUPLICATE_ITEM):
+            # Verify the stored key, including when a concurrent writer won.
+            return _keychain_key(create=False)
+    if status==_ITEM_NOT_FOUND:
+        raise L.PluginError("The API in Codex wrapping key is missing from macOS Keychain.")
+    if status:
+        raise L.PluginError(f"Cannot access macOS Keychain (OSStatus {status}). Check that it is unlocked.")
+    try:
+        if not raw or size.value!=32:
+            raise L.PluginError("Invalid API in Codex wrapping key in macOS Keychain.")
+        key=ct.string_at(raw,32)
+        ct.memset(raw,0,32)
+        return key
     finally:
-        ct.memset(out,0,len(out))
+        if raw:
+            api.SecKeychainItemFreeContent(None,raw)
 
 
-def local_protect(data,decrypt):
-    # A headless owner-only store. It protects a copied SQLite file, not the
-    # same user or root. No X11, session bus or system-wide service required.
-    private_dir(L.HOME)
+def _file_key(create):
+    # Headless Linux storage and read-only access to older macOS records.
     folder=private_dir(Path.home()/".config"/"api-in-codex")
     path=folder/"local.wrap"
     flags=os.O_NOFOLLOW|os.O_CLOEXEC
-    if not decrypt and not path.exists():
+    if create and not path.exists():
         try:
             fd=os.open(path,flags|os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
             with os.fdopen(fd,"wb") as output:
@@ -176,7 +187,19 @@ def local_protect(data,decrypt):
             if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_nlink!=1
                     or info.st_mode & 0o077 or info.st_size!=32):
                 raise L.PluginError("Unsafe local wrapping key permissions.")
-            secret=f.read(32)
+            return f.read(32)
     except OSError:
         raise L.PluginError("The private wrapping key is unavailable.") from None
-    return box(data,secret,opening=decrypt)
+
+
+def local_protect(data,decrypt):
+    private_dir(L.HOME)
+    if host.MAC and not decrypt:
+        return _KEYCHAIN_V1+box(data,_keychain_key(create=True))
+    if decrypt and isinstance(data,bytes) and data.startswith(_KEYCHAIN_TAG):
+        if not host.MAC:
+            raise L.PluginError("This record requires the original macOS Keychain.")
+        if not data.startswith(_KEYCHAIN_V1):
+            raise L.PluginError("Unsupported macOS Keychain record version.")
+        return box(data[len(_KEYCHAIN_V1):],_keychain_key(create=False),opening=True)
+    return box(data,_file_key(create=not decrypt),opening=decrypt)

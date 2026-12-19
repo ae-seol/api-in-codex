@@ -68,8 +68,8 @@ class Tests(unittest.TestCase):
                 patch.object(host,"mac_bundles",return_value=[bundle]),\
                 patch("os.access",return_value=True),patch("os.get_exec_path",return_value=[]),\
                 patch("subprocess.run") as check:
-            self.assertEqual(d.codex_executable(),cli)
             check.return_value.returncode=0
+            self.assertEqual(d.codex_executable(),cli)
             self.assertEqual(n.installed_app(),executable)
             self.assertIn("/usr/bin/codesign",check.call_args.args[0])
             check.return_value.returncode=1
@@ -181,13 +181,12 @@ class Tests(unittest.TestCase):
             n.arguments("alias",self.home,"../arbitrary")
 
     def test_existing_profile_is_reused(self):
-        import io,msvcrt
+        import io
         with patch.object(n,"installed_app",return_value="alias"),patch.object(L,"state",return_value={"ready":True}),\
                 patch.object(n,"activate") as activate, patch.object(n,"model_catalog") as catalog,\
                 patch.object(n,"send_result") as result:
             with (n.BASE/"instance.lock").open("a+b") as lock:
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+                n.host.lock_file(lock)
                 for _ in range(2):
                     with patch.object(sys,"stdin") as stdin:
                         stdin.buffer=io.BytesIO(b'{"action":"open","profile":"API"}\n')
@@ -201,10 +200,13 @@ class Tests(unittest.TestCase):
         tid="00000000-1111-2222-3333-444444444444"
         data=dict(action="branch",profile="Codex",id=tid,project=str(self.home))
         with patch.object(h,"transfer",return_value={"profile":"API","id":tid}),\
-                patch.object(app,"launch",return_value={"answer":"ok"}),patch.object(h,"watch") as watch,\
+                patch.object(app,"launch",return_value={"answer":"ok"}) as launch,patch.object(h,"watch") as watch,\
                 patch.object(L,"state",return_value={"ready":True}):
             app.preferences(data)
-            watch.assert_called_once_with(self.home,tid)
+            if n.host.WINDOWS:
+                watch.assert_called_once_with(self.home,tid)
+            else:
+                watch.assert_not_called()
             watch.reset_mock()
             marker=h.folder(self.home,"API")/(tid+".json")
             marker.parent.mkdir(parents=True)
@@ -213,8 +215,12 @@ class Tests(unittest.TestCase):
             self.assertFalse(json.loads(marker.read_bytes())["auto"])
             app.preferences(dict(data,action="open"))
             app.preferences(dict(data,action="run"))
+            launch.assert_called_with(self.home,auto=True)
+            app.preferences(dict(data,action="run",auto=False))
+            launch.assert_called_with(self.home,auto=False)
             watch.assert_not_called()
 
+    @unittest.skipUnless(n.host.WINDOWS,"Windows drive and UNC paths")
     def test_windows_wsl_and_unc(self):
         self.assertEqual(projects.path_type(r"C:\work"),"Local")
         self.assertEqual(projects.path_type(r"\\?\C:\work"),"Local")
@@ -227,7 +233,7 @@ class Tests(unittest.TestCase):
                          r"\\.\pipe\name",r"ssh://host/folder","/linux/path","D:name","file://server/share"):
                 self.assertIsNone(projects.local_root(path))
 
-    def test_project_rows_and_paired_device_only(self):
+    def test_only_projects_on_this_computer(self):
         d.HOME.mkdir()
         data={"remote-projects":[
             dict(hostId="remote-control:abc",remotePath=r"C:\work",label="Device project"),
@@ -235,24 +241,20 @@ class Tests(unittest.TestCase):
             dict(hostId="remote-control:def",remotePath="invalid\npath",label="Reject")],
             "auth":"test-value-that-must-not-leave-the-file"}
         (d.HOME/".codex-global-state.json").write_bytes(L.encode(data))
-        folders=[dict(name="Example",roots=[dict(path=r"C:\work")])]
+        folders=[dict(name="Example",roots=[dict(path=str(self.home))])]
         with patch.object(projects,"saved_projects",return_value=folders),\
                 patch.object(projects,"wsl_distros",return_value=["Ubuntu"]):
             rows=projects.choices(n.PROFILE)
-        self.assertEqual([r["kind"] for r in rows],["Local","WSL","Remote"])
+        self.assertEqual([r["kind"] for r in rows],["Local","WSL"])
         self.assertNotIn("remote-control:abc",str(rows))
         self.assertNotIn("test-value",str(rows))
-        with patch.object(n,"installed_app",return_value="alias"),patch.object(n.subprocess,"Popen") as start,\
-                patch.dict(os.environ,{"API_IN_CODEX_WINDOW_TOKEN":"secret","OPENAI_API_KEY":"secret"}),\
-                patch.object(L,"state",side_effect=AssertionError("unexpected key lookup")),\
-                patch.object(app,"launch",side_effect=AssertionError("unexpected local launch")):
-            app.preferences({"action":"devices","ref":rows[2]["ref"]})
-            self.assertEqual(start.call_args.args[0],["alias","codex://settings/connections/devices"])
-            self.assertNotIn(d.TOKEN,start.call_args.kwargs["env"])
-            self.assertNotIn("OPENAI_API_KEY",start.call_args.kwargs["env"])
+        for action in ("devices","remote-open","execution-run","device-setup"):
             with self.assertRaises(L.PluginError):
-                app.preferences({"action":"devices","ref":"stale"})
-            self.assertEqual(start.call_count,1)
+                app.preferences({"action":action})
+        with patch.object(projects,"ProjectClient",side_effect=AssertionError("Must reject before lookup")):
+            for suffix in ("?hostId=remote-control:abc","?prompt=bad","?hostId=ssh:abc","/bad","#prompt"):
+                with self.assertRaises(L.PluginError):
+                    projects.resolve_link("codex://threads/00000000-1111-2222-3333-444444444444"+suffix)
 
     def test_project_rpc_error_is_not_silenced(self):
         import io
@@ -265,6 +267,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(L.PluginError):
                 client.call("turn/start",{})
 
+    @unittest.skipUnless(n.host.WINDOWS,"Windows drive and case rules")
     def test_folder_membership_and_separate_roots(self):
         def record(pid,path):
             return dict(id=pid,roots=[{"path":path}])
@@ -289,6 +292,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(drive.match(dict(id="a",cwd=r"C:\temp\test")),"drive")
         self.assertIsNone(drive.match(dict(id="b",cwd=r"C:\work\repo")))
 
+    @unittest.skipUnless(n.host.WINDOWS,"Windows WSL aliases")
     def test_wsl_keeps_linux_case(self):
         scope=projects.Scope(r"\\wsl$\Ubuntu\home\proj",[],{})
         self.assertEqual(scope.match(dict(id="a",cwd=r"\\wsl.localhost\ubuntu\home\proj\src")),"subfolder")
@@ -297,7 +301,7 @@ class Tests(unittest.TestCase):
     def test_scan_only_when_requested_preserves_indexed_rows(self):
         tid=lambda i:"00000000-1111-2222-3333-44444444444"+str(i)
         def row(i):
-            return dict(id=tid(i),cwd=r"C:\workspace\src",preview="synthetic")
+            return dict(id=tid(i),cwd=str(self.home/"workspace"/"src"),preview="synthetic")
         def reply(method="project/list",**options):
             if method=="project/list":return []
             if options.get("archived"):return [row(4)]
@@ -307,11 +311,11 @@ class Tests(unittest.TestCase):
         with patch.object(projects,"ProjectClient") as client:
             mock=client.return_value.__enter__.return_value
             mock.list.side_effect=reply
-            normal=projects.index(self.home,r"C:\workspace","Codex")
+            normal=projects.index(self.home,self.home/"workspace","Codex")
             self.assertEqual(len(normal),1)
             self.assertEqual(mock.list.call_count,2)
             stats={}
-            extra=projects.index(self.home,r"C:\workspace","Codex",diagnostics=stats)
+            extra=projects.index(self.home,self.home/"workspace","Codex",diagnostics=stats)
             self.assertEqual({v["id"] for v in extra},{tid(1),tid(2)})
             self.assertEqual(stats,dict(extra=1,archived=1,other=1))
 

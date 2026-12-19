@@ -1,4 +1,4 @@
-"""Windows integration check. Temporary Codex profiles and a local fixture server only."""
+"""Codex CLI integration with temporary profiles and a local fixture server only."""
 from pathlib import Path
 import json,sys,os,shutil,uuid,threading,http.server,subprocess,hashlib
 import tempfile
@@ -34,7 +34,7 @@ def run(home,prompt,sid=None):
     env={k:v for k,v in os.environ.items() if not k.startswith(("CODEX_","OPENAI_","API_IN_CODEX")) and "TOKEN" not in k and "SECRET" not in k and "API_KEY" not in k}
     env.update(CODEX_HOME=str(home),CODEX_SQLITE_HOME=str(home),LOCALAPPDATA=str(home),CODEX_DISABLE_AUTO_UPDATE="1")
     env["API_IN_CODEX_WINDOW_TOKEN"]="offline-fixture"
-    args=[str(d.codex_executable()),"exec","--skip-git-repo-check","-s","read-only","--json"]
+    args=[str(d.codex_executable()),"exec","--disable","plugins","--skip-git-repo-check","-s","read-only","--json"]
     if sid:args+=["resume",sid]
     p=subprocess.run(args+["-"],cwd=wd,env=env,capture_output=True,input=prompt.encode(),timeout=48)
     if p.returncode: raise ValueError(p.stderr.decode("utf8","replace")[-300:],p.stdout.decode("utf8","replace")[-530:])
@@ -62,7 +62,7 @@ try:
  assert h.transfer(project,"Codex",sid)["id"]==aid
  marker=h.folder(project,"API")/(aid+".json")
  n.atomic_write(marker,L.encode(dict(json.loads(marker.read_bytes()),auto=True)))
- print("early close",h.transfer(project,"API",aid,automatic=True))
+ assert h.transfer(project,"API",aid,automatic=True)=={"answer":"No pending changes."}
  assert run(n.PROFILE,"Test API third",aid)==aid
  print("after API",count(n.PROFILE,aid))
  assert sha(d.HOME,sid)==old
@@ -76,5 +76,25 @@ try:
  assert count(d.HOME,bid)==4 and count(n.PROFILE,aid)==3
  assert sha(d.HOME,sid)==old
  assert h.transfer(project,"API",aid,automatic=True)['id']==bid
+ print("Test Windows return logic with a named blank API chat",flush=True)
+ blank=n.new_return_chat(wd)
+ marker=h.folder(wd,"API")/(blank+".json")
+ record=json.loads(marker.read_bytes())
+ assert record["auto"] is False and record["parent"] is None
+ assert count(n.PROFILE,blank)==0
+ assert any(t["id"]==blank for t in projects.chats(n.PROFILE,wd))
+ n.atomic_write(marker,L.encode(dict(record,auto=True)))
+ assert h.transfer(wd,"API",blank,automatic=True)=={"answer":"No pending changes."}
+ h.disarm(wd,blank)
+ assert run(n.PROFILE,"Test first API-only turn",blank)==blank
+ assert h.transfer(wd,"API",blank,automatic=True)=={"answer":"No pending changes."}
+ n.atomic_write(marker,L.encode(dict(record,auto=True)))
+ returned=h.transfer(wd,"API",blank,automatic=True)
+ assert returned["profile"]=="Codex" and returned["id"]!=blank
+ assert count(d.HOME,returned["id"])==1 and count(n.PROFILE,blank)==1
+ assert h.transfer(wd,"API",blank,automatic=True)["id"]==returned["id"]
+ assert sha(d.HOME,sid)==old
  print("ROUNDTRIP OK",flush=True)
-finally:server.shutdown()
+finally:
+ server.shutdown()
+ server.server_close()

@@ -1,18 +1,16 @@
-"""Profile picker, remote activation and bounded receipt parsing. No external requests."""
+"""Profile picker, bounded receipt parsing. No external requests."""
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"plugins/api-in-codex"))
 import desktop as d
 import ledger as L
 import native
 from openai_api import ResponseInfo
-import remote
 
 
 def row(name,**fields):
@@ -61,19 +59,6 @@ class Speed(unittest.TestCase):
         for unknown in (d.MODEL+"-api-ultrafast","gpt-test-api-fast","gpt-unlisted",None,[]):
             with self.assertRaises(L.PluginError):
                 request(unknown)
-
-    def test_remote_drafts_are_specific_and_opt_in(self):
-        args=("remote-control:fixture","00000000-1111-2222-3333-444444444444")
-        for speed in ("fast","standard"):
-            for intent,command in (("new","remote-new-"),("run","remote-on-")):
-                query=parse_qs(urlsplit(remote.link(*args,intent,speed)).query)
-                self.assertEqual(query["hostId"],[args[0]])
-                self.assertIn(command+speed,query["prompt"][0])
-        self.assertNotIn("remote-on-fast",remote.ACTIVATE)
-        with self.assertRaises(L.PluginError):
-            remote.link(*args,"open","fast")
-        with self.assertRaises(L.PluginError):
-            remote.link(*args,"run","fast and arbitrary text")
 
     def test_stream_with_chunked_crlf_and_multiple_data_lines(self):
         for separator in (b"\n",b"\r\n"):
