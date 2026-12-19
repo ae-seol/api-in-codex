@@ -186,6 +186,8 @@ def status():
         if phase not in ("starting","running","closed"):
             return {"speedNotice":notice}
         result={"notice":"Last launch · "+phase+" · completed="+str(int(state.get("completed",0)))}
+        if state.get("returnFailures"):
+            result["notice"]+=" · Return incomplete. Use Continue → Fork to Codex."
         if phase=="running" and "pickerChoices" not in state:
             notice="Restart the API window once to load speed choices."
         last=state.get("lastResponse") or {}
@@ -290,7 +292,7 @@ def run():
     label=req.get("profile","API")
     if label not in ("API","Codex") or (label=="Codex" and not thread):
         raise L.PluginError("Select a local chat.")
-    auto=req.get("auto") is True and host.WINDOWS and not thread
+    auto=req.get("auto") is True and (host.WINDOWS or host.MAC) and not thread
     if thread:
         projects.check_chat(PROFILE,project,label,thread)
     def opened(message,**info):
@@ -309,6 +311,10 @@ def run():
         try:
             host.lock_file(lock)
         except OSError:
+            if host.MAC and (BASE/"status.json").exists():
+                active=json.loads((BASE/"status.json").read_bytes())
+                if active.get("state")!="running":
+                    raise L.PluginError("Wait for the API app to finish starting or quitting.")
             if auto:
                 thread=new_return_chat(project)
             activate(app,project,thread)
@@ -321,6 +327,8 @@ def run():
                 thread=new_return_chat(project)
             status={"state":"starting","models":len(rows),"pickerChoices":len(server.routes),"provider":PROVIDER,
                     "pid":0,"requests":0,"completed":0}
+            if host.MAC:
+                status["quitSession"]=uuid.uuid4().hex
             report(status)
             def observed(params,compact,success,receipt):
                 with server.lock:
@@ -353,6 +361,12 @@ def run():
                 with server.lock:
                     for rid in server.running:
                         L.finish(rid,"cancelled")
+        if host.MAC:
+            # The app can keep running after its last Mac window closes.
+            # This process owns the app, so it can handle Quit without a watcher.
+            import return_watch
+            status["returnFailures"]=return_watch.after_quit(status["quitSession"])
+            report(status)
 
 
 if __name__=="__main__":

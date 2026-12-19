@@ -21,6 +21,7 @@ class Tests(unittest.TestCase):
         self.enterContext(patch.object(w.L,"HOME",self.root/"locks"))
         self.enterContext(patch.object(h.d,"HOME",self.root/"regular"))
         self.enterContext(patch.object(h.native,"BASE",self.root/"api"))
+        self.enterContext(patch.object(w.host,"MAC",False))
         self.marker=h.folder(self.root,"API")/(TID+".json")
         self.marker.parent.mkdir(parents=True)
         self.marker.write_bytes(w.L.encode(dict(turn="initial",auto=False)))
@@ -51,6 +52,31 @@ class Tests(unittest.TestCase):
                     h.watch(self.root,TID)
             child.assert_called_once()
         self.assertFalse(json.loads(self.marker.read_bytes())["auto"])
+
+    def test_mac_return_is_bound_to_instance_and_folder(self):
+        session="a"*32
+        with patch.object(w.host,"MAC",True),patch.object(subprocess,"Popen") as child,\
+                patch.object(w,"return_chat",return_value=0) as bring_back:
+            with self.assertRaises(w.L.PluginError):
+                h.watch(self.root,TID)
+            h.native.report(dict(state="running",pid=1234,provider=h.native.PROVIDER,quitSession=session))
+            h.watch(self.root,TID)
+            child.assert_not_called()
+            self.assertEqual(w.after_quit("b"*32),0)
+            bring_back.assert_not_called()
+            record=json.loads(self.marker.read_bytes())
+            self.marker.write_bytes(w.L.encode(dict(record,quitRoot=str(self.root.parent))))
+            self.assertEqual(w.after_quit(session),1)
+            bring_back.assert_not_called()
+            self.marker.write_bytes(w.L.encode(record))
+            self.assertEqual(w.after_quit(session),0)
+            self.assertEqual(w.after_quit(session),0)
+            bring_back.assert_called_once_with(self.root,TID)
+            self.assertEqual(json.loads(self.marker.read_bytes()),dict(turn="initial",auto=False))
+            h.watch(self.root,TID)
+            h.disarm(self.root,TID)
+            self.assertEqual(w.after_quit(session),0)
+            bring_back.assert_called_once()
 
     def test_hidden_only_after_seen_and_resets(self):
         sequence=[False]*6+[True]+[False]*3+[True]+[False]*4

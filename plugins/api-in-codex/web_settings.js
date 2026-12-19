@@ -173,18 +173,18 @@ on('forget', async () => {
 on('run', async () => {
   if ($('key').value) await saveKey();
   if (!context.ready || editing) return;
-  const auto = context.windows && $('newAutoReturn').checked;
+  const auto = (context.windows || context.mac) && $('newAutoReturn').checked;
   result(await request('run', {project:local.path, auto}));
 });
 
 function localControls() {
   tabs(continuing ? 'continueLocal' : 'newLocal', 'newLocal', 'continueLocal');
   show('newPanel', !continuing);
-  show('newReturnRow', context.windows);
+  show('newReturnRow', context.windows || context.mac);
   show('chatsPanel', continuing);
   const isAPI = selected?.profile === 'API';
   const keyReady = context.ready && !editing;
-  show('returnRow', context.windows && selected?.profile === 'Codex');
+  show('returnRow', (context.windows || context.mac) && selected?.profile === 'Codex');
   lock('openChat', !selected || (isAPI && !keyReady));
   lock('forkChat', !selected || (!isAPI && !keyReady));
   set('forkChat', isAPI ? 'Fork to Codex' : 'Fork to API');
@@ -221,10 +221,11 @@ async function openChat(fork) {
   }
   const target = {project:local.path, profile, id};
   if (!fork) return result(await request('open', target));
-  const auto = context.windows && profile === 'Codex' && $('autoReturn').checked;
+  const auto = (context.windows || context.mac) && profile === 'Codex' && $('autoReturn').checked;
   const destination = profile === 'API' ? 'Codex' : 'your project API';
+  const trigger = context.mac ? 'you quit the API app' : 'the API window closes';
   if (!confirm('Fork this chat? Earlier messages and tool results may be sent to ' + destination + '.' +
-      (auto ? '\n\nWhen the API window closes, the conversation returns as a new Codex chat.' : ''))) return;
+      (auto ? '\n\nWhen ' + trigger + ', the conversation returns as a new Codex chat.' : ''))) return;
   result(await request('branch', {...target, auto}));
 }
 on('newLocal', () => { continuing = false; localControls(); });
@@ -347,6 +348,11 @@ async function start() {
     lifetime = (details.expiresIn - 5) * 1000;
     renew();
     context = {...details, ...await request('read')};
+    if (context.mac) {
+      for (const id of ['newReturnRow','returnRow']) {
+        $(id).lastChild.textContent = 'Return as a new Codex chat when you quit the API app';
+      }
+    }
     local = {path:context.project, name:folderName(context.project)};
     desired = context.thread ? {id:context.thread} : null;
     clearKey();

@@ -36,7 +36,7 @@ def settings(chats=False,projects=False):
 def launch(project,profile="API",thread=None,*,auto=False):
     if not (host.WINDOWS or host.MAC):
         raise L.PluginError("Use a Windows or Mac desktop.")
-    request={"action":"open","profile":profile,"id":thread,"auto":auto is True and host.WINDOWS}
+    request={"action":"open","profile":profile,"id":thread,"auto":auto is True}
     child=subprocess.Popen([sys.executable,"-I","-B","-X","utf8",str(ROOT/"native.py")],
                            cwd=project,env=desktop.window_env(desktop.HOME),
                            stdin=subprocess.PIPE,stdout=subprocess.PIPE,
@@ -54,7 +54,7 @@ def launch(project,profile="API",thread=None,*,auto=False):
         raise L.PluginError("Could not start the API profile.")
     result=json.loads(line)
     tid=result.pop("returnThread",None)
-    if tid and not result.get("error") and auto and profile=="API" and not thread and host.WINDOWS:
+    if tid and not result.get("error") and auto and profile=="API" and not thread:
         handoff.watch(project,tid)
     return result
 
@@ -79,7 +79,7 @@ def preferences(data):
             return fork
         launched=launch(project,fork["profile"],fork["id"])
         if fork["profile"]=="API" and not launched.get("error"):
-            if host.WINDOWS and data.get("auto",True) is True:
+            if (host.WINDOWS or host.MAC) and data.get("auto",True) is True:
                 handoff.watch(project,fork["id"])
             else:
                 handoff.disarm(project,fork["id"])

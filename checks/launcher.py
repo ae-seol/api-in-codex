@@ -236,7 +236,7 @@ class Tests(unittest.TestCase):
                 patch.object(app,"launch",return_value={"answer":"ok"}) as launch,patch.object(h,"watch") as watch,\
                 patch.object(L,"state",return_value={"ready":True}):
             app.preferences(data)
-            if n.host.WINDOWS:
+            if n.host.WINDOWS or n.host.MAC:
                 watch.assert_called_once_with(self.home,tid)
             else:
                 watch.assert_not_called()

@@ -200,6 +200,8 @@ def disarm(project,tid):
     if marker.is_file():
         record=json.loads(marker.read_bytes())
         if record.get("auto"):
+            record.pop("quitSession",None)
+            record.pop("quitRoot",None)
             native.atomic_write(marker,L.encode(dict(record,auto=False)))
 
 
@@ -211,10 +213,16 @@ def watch(project,tid):
     status=json.loads((native.BASE/"status.json").read_bytes())
     pid=status.get("pid")
     script=Path(__file__).resolve().with_name("return_watch.py")
-    message="Window opened. Use Continue in Codex to bring the chat back."
+    message="Window opened. Use Continue → Fork to Codex to bring the chat back."
     if (status.get("state")!="running" or type(pid) is not int or not 0<pid<=0xffffffff
             or not script.is_file()):
         raise L.PluginError(message)
+    if host.MAC:
+        session=status.get("quitSession")
+        if status.get("provider")!=native.PROVIDER or not isinstance(session,str) or len(session)!=32:
+            raise L.PluginError(message)
+        native.atomic_write(marker,L.encode(dict(record,auto=True,quitSession=session,quitRoot=str(project))))
+        return
     # A long-lived watcher needs the local runtime and profile paths only.
     keep={"APPDATA","LOCALAPPDATA","USERPROFILE","HOMEDRIVE","HOMEPATH","USERNAME","USERDOMAIN",
           "SYSTEMROOT","SYSTEMDRIVE","WINDIR","COMSPEC","PATH","PATHEXT","TEMP","TMP","PROGRAMDATA",

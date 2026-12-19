@@ -1,8 +1,9 @@
-"""Windows automatic return for one opted-in API chat."""
+"""Return opted-in API chats on Windows window close or macOS app quit."""
 from __future__ import annotations
 
 import ctypes as ct
 from ctypes import wintypes as wt
+import json
 import os
 from pathlib import Path
 import sys
@@ -80,6 +81,29 @@ def return_chat(project,tid):
             if attempt==11 or not str(exc).startswith(retryable):
                 return 1
             time.sleep(5)
+
+
+def after_quit(session):
+    """Process only markers armed for the exact Mac app instance that exited."""
+    if not isinstance(session,str) or len(session)!=32:
+        return 0
+    failed=0
+    for marker in (handoff.native.BASE/"handoffs").glob("*/API/*.json"):
+        try:
+            if marker.resolve()!=marker or marker.is_symlink() or not L.THREAD.fullmatch(marker.stem):
+                continue
+            record=json.loads(marker.read_bytes())
+            if not isinstance(record,dict) or record.get("quitSession")!=session or record.get("auto") is not True:
+                continue
+            project=projects.local_root(record.get("quitRoot"))
+            if not project or handoff.folder(project,"API")!=marker.parent:
+                failed+=1
+                continue
+            failed+=return_chat(Path(project),marker.stem)
+            handoff.disarm(project,marker.stem)
+        except (OSError,KeyError,TypeError,ValueError,L.PluginError):
+            failed+=1
+    return failed
 
 
 def main():

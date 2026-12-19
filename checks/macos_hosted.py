@@ -46,6 +46,7 @@ def main(action):
     sys.path.insert(0,str(plugin))
     import desktop as d
     import keybox
+    import handoff
     import ledger as L
     import native as n
     assert d.HOME==Path.home()/".codex"
@@ -89,12 +90,15 @@ def main(action):
         os.chdir(project)
         # Keep the real app, model catalog, profile and launcher. Disable inference.
         launched=[]
+        selected=[]
         start=subprocess.Popen
         def child(args,**options):
             proc=start(args,**options)
             if args[0]==str(app):
                 launched.append(proc)
-                assert args==n.arguments(app,project)
+                tid=handoff.check_id(args[-1].removeprefix("codex://threads/"))
+                assert args==n.arguments(app,project,tid)
+                selected.append(tid)
                 assert options["env"]["CODEX_HOME"]==str(n.PROFILE)
                 assert options["env"]["CODEX_ELECTRON_USER_DATA_PATH"]==str(n.UI)
             return proc
@@ -107,6 +111,8 @@ def main(action):
             try:
                 status=json.loads((n.BASE/"status.json").read_bytes())
                 assert proc.pid==status["pid"] and status["provider"]==n.PROVIDER
+                assert selected==[result["returnThread"]]
+                handoff.watch(project,selected[0])
                 probe=Path(os.environ["RUNNER_TEMP"])/"check-window"
                 subprocess.run([str(probe),str(proc.pid)],timeout=50,check=True)
                 assert proc.poll() is None and any(n.UI.iterdir())
@@ -119,12 +125,17 @@ def main(action):
                         proc.wait(12)
                     except subprocess.TimeoutExpired:
                         proc.kill()
-        command=io.TextIOWrapper(io.BytesIO(b'{"action":"open","profile":"API"}\n'))
+        command=io.TextIOWrapper(io.BytesIO(b'{"action":"open","profile":"API","auto":true}\n'))
         with patch.object(L,"state",return_value={"ready":True}),patch.object(d.Server,"client",blocked),\
                 patch.object(subprocess,"Popen",child),patch.object(sys,"stdin",command),\
                 patch.object(n,"send_result",observe):
             n.run()
-        assert len(launched)==1 and json.loads((n.BASE/"status.json").read_bytes())["state"]=="closed"
+        status=json.loads((n.BASE/"status.json").read_bytes())
+        assert len(launched)==1 and status["state"]=="closed" and status["returnFailures"]==0
+        marker=handoff.folder(project,"API")/(selected[0]+".json")
+        assert not json.loads(marker.read_bytes())["auto"]
+        assert not list(handoff.folder(project,"Codex").glob("*.json"))
+        print("::notice::App quit handled without returning an empty chat")
         assert not (d.HOME/"auth.json").exists()
     else:
         raise ValueError("Unknown CI check")

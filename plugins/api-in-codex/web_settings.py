@@ -58,7 +58,7 @@ class SettingsServer(http.server.ThreadingHTTPServer):
 
     def __init__(self,preferences,*,project,view="local",thread=None):
         self.preferences=preferences
-        self.context=public(dict(project=str(project),view=view,windows=host.WINDOWS,expiresIn=LIFETIME,
+        self.context=public(dict(project=str(project),view=view,windows=host.WINDOWS,mac=host.MAC,expiresIn=LIFETIME,
                                  thread=thread if L.THREAD.fullmatch(thread or "") else None))
         self.nonce=secrets.token_urlsafe(32)
         self.session=None

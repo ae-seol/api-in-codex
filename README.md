@@ -6,7 +6,7 @@ Open a local project in a separate window of the official Codex desktop app. The
 
 ## Start a chat
 
-1. Install the [official desktop app](https://openai.com/codex/) and a recent, plugin-capable [Codex CLI](https://github.com/openai/codex). Extract the ZIP and use the installer below.
+1. Install the [official desktop app](https://openai.com/codex/). The plugin can use its bundled Codex CLI. If your app lacks a plugin-capable CLI, install the [current CLI](https://github.com/openai/codex). Extract the ZIP and use the installer below.
 2. In a **local** Codex project, choose **@API in Codex**. The plugin opens Settings in your default browser. If Codex still shows an older plugin, start a fresh local conversation.
 3. Check **Project**. **Change** lists saved projects and accepts an absolute folder path or a plain local `codex://threads/<id>` link. On Windows it also lists installed WSL distributions.
 4. Enter your project key only in **Project key**. Choose **New chat → Save and run** the first time, then **Run**. Type normally in the API window. Later runs reuse the API profile and request a new chat.
@@ -35,11 +35,11 @@ To update, choose **@API in Codex update** or rerun the installer from the lates
 | **Open original** | Resume the selected conversation in its current profile. |
 | **Fork to API** | Copy the selected local history into a new API branch. Earlier messages and tool outputs may be sent to the project API when you continue. |
 | **Fork to Codex** | Create a new regular Codex branch from an API conversation. The earlier conversation stays intact. |
-| **Return as a new Codex chat** | On Windows, selected by default for New chat and Fork to API. After a new turn, closing the API instance triggers a separate Codex branch. Empty and unchanged chats are skipped. |
+| **Return as a new Codex chat** | Selected by default for New chat and Fork to API. After a new turn, closing the API instance triggers a separate Codex branch. Empty and unchanged chats are skipped. |
 
 <img src="docs/chats.png" width="400" alt="Select a Codex conversation and fork to API"> <img src="docs/api.png" width="400" alt="Select an API conversation and fork to Codex">
 
-Closing a tab alone does not trigger return. The Windows watcher waits for the API process to exit or for its visible windows to disappear for about ten seconds. It only tracks chats launched with return enabled. On macOS or if a return was missed, use **Continue → API chat → Fork to Codex**. Forks have separate IDs and never merge back into the original thread.
+Closing a tab alone does not trigger return. On **Windows**, close all API windows. The watcher waits for the API process to exit or for its visible windows to disappear for about ten seconds. On **macOS**, quit the API app with **⌘Q**. Clicking the red close button can leave the app running. Only chats launched with return enabled are tracked. To return manually, use **Continue → API chat → Fork to Codex**. Forks have separate IDs and never merge back into the original thread.
 
 Wait for an active turn to finish before forking. Use **Refresh**, **Rescan** or **Include unassigned chats** for missing conversations. The plugin checks both profiles. An empty desktop chat can be absent from the list until the first message. [Project picker preview](docs/projects.png)
 

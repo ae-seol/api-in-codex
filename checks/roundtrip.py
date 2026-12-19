@@ -7,7 +7,7 @@ temp=tempfile.TemporaryDirectory(prefix="api-handoff-",ignore_cleanup_errors=Tru
 base=Path(temp.name).resolve()
 src=Path(__file__).resolve().parents[1]/"plugins/api-in-codex"
 sys.path.insert(0,str(src))
-import handoff as h, desktop as d,native as n,projects,ledger as L
+import handoff as h, desktop as d,native as n,projects,ledger as L,return_watch
 lab=base/("roundtrip-"+uuid.uuid4().hex[:9])
 lab.mkdir()
 project=lab/"project"
@@ -81,16 +81,26 @@ try:
  assert sha(d.HOME,sid)==old
  assert run(d.HOME,"Test local alternative",sid)==sid
  old=sha(d.HOME,sid)
- back=h.transfer(project,"API",aid,automatic=True)
- bid=back['id']
+ if n.host.MAC:
+    session=uuid.uuid4().hex
+    n.report(dict(state="running",pid=os.getpid(),provider=n.PROVIDER,quitSession=session))
+    h.watch(project,aid)
+    assert return_watch.after_quit(session)==0
+    assert not json.loads(marker.read_bytes())["auto"]
+    copies=[m.stem for m in h.folder(project,"Codex").glob("*.json")]
+    assert len(copies)==1
+    bid=copies[0]
+    assert h.transfer(project,"API",aid,automatic=True)=={"answer":"No pending changes."}
+ else:
+    bid=h.transfer(project,"API",aid,automatic=True)["id"]
  assert project_of(d.HOME,bid)==local_id
  print("regular inherited",count(d.HOME,bid),"list",[(r["profile"],r["id"][-4:]) for r in projects.chats(n.PROFILE,project)])
  assert count(d.HOME,bid)==3
  assert run(d.HOME,"Test returned fourth",bid)==bid
  assert count(d.HOME,bid)==4 and count(n.PROFILE,aid)==3
  assert sha(d.HOME,sid)==old
- assert h.transfer(project,"API",aid,automatic=True)['id']==bid
- print("Test Windows return logic with a named blank API chat",flush=True)
+ assert h.transfer(project,"API",aid)['id']==bid
+ print("Test return logic with a named blank API chat",flush=True)
  blank=n.new_return_chat(wd)
  marker=h.folder(wd,"API")/(blank+".json")
  record=json.loads(marker.read_bytes())

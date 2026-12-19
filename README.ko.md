@@ -6,7 +6,7 @@
 
 ## 처음 사용하기
 
-1. [공식 데스크톱 앱](https://openai.com/codex/)과 플러그인을 지원하는 최신 [Codex CLI](https://github.com/openai/codex)를 준비합니다. ZIP을 풀고 아래 설명대로 설치합니다.
+1. [공식 데스크톱 앱](https://openai.com/codex/)을 설치합니다. 앱에 포함된 Codex CLI를 사용할 수 있습니다. 앱에 플러그인을 지원하는 CLI가 없다면 [최신 CLI](https://github.com/openai/codex)를 설치합니다. ZIP을 풀고 아래 설명대로 진행합니다.
 2. **로컬 프로젝트** 채팅에서 **@API in Codex**를 선택하면 기본 브라우저에 설정창이 열립니다. 예전 명령이 보이면 새 로컬 채팅에서 다시 선택합니다.
 3. **Project**에 현재 폴더가 표시됩니다. **Change**에서 저장된 프로젝트를 고르거나 절대 경로, 로컬 채팅 링크 `codex://threads/<id>`를 입력할 수 있습니다. Windows에서는 이 PC의 WSL 폴더도 선택할 수 있습니다.
 4. 프로젝트 키는 설정창의 **Project key**에만 넣습니다. 처음에는 **New chat → Save and run**, 다음부터는 **Run**을 누릅니다. 열린 API 창에서 평소처럼 입력합니다. 다시 Run을 누르면 기존 API 프로필을 재사용해 새 채팅을 엽니다.
@@ -35,11 +35,11 @@
 | **Open original** | 선택한 대화를 해당 프로필에서 그대로 엽니다. |
 | **Fork to API** | 선택한 대화 기록을 복사해 새 API 채팅을 엽니다. 이어서 질문하면 이전 메시지와 도구 결과도 프로젝트 API에 전달될 수 있습니다. |
 | **Fork to Codex** | 선택한 API 대화를 일반 Codex의 새 채팅으로 복사합니다. 원본은 보존됩니다. |
-| **Return as a new Codex chat** | Windows의 New chat과 Fork to API에서 기본으로 켜집니다. 새 대화 내용이 생긴 뒤 API 창을 닫으면 일반 Codex에 새 분기가 만들어집니다. 빈 채팅과 변경 없는 대화는 건너뜁니다. |
+| **Return as a new Codex chat** | New chat과 Fork to API에서 기본으로 켜집니다. 새 대화 내용이 생긴 뒤 API 앱을 종료하면 일반 Codex에 새 분기가 만들어집니다. 빈 채팅과 변경 없는 대화는 건너뜁니다. |
 
 <img src="docs/chats.png" width="400" alt="일반 대화에서 API로 분기"> <img src="docs/api.png" width="400" alt="API 대화에서 일반 Codex로 복귀">
 
-탭만 닫으면 자동 복귀가 시작되지 않습니다. Windows에서는 API 앱 프로세스가 종료되거나 화면에 보이던 창이 모두 사라진 뒤 약 10초가 지나면 복귀를 시도합니다. 복귀를 켜고 연 채팅만 대상입니다. macOS에서 돌아오거나 자동 복귀가 누락된 경우 **Continue → API 대화 선택 → Fork to Codex**를 사용합니다. 두 프로필의 채팅 ID는 서로 다르며, 원본에 내용을 자동으로 합치지 않습니다.
+탭만 닫으면 자동 복귀가 시작되지 않습니다. **Windows**에서는 API 앱 프로세스가 종료되거나 화면에 보이던 API 창이 모두 사라진 뒤 약 10초가 지나면 복귀를 시도합니다. **macOS**에서는 API 앱에서 **⌘Q**를 눌러 완전히 종료하세요. 빨간 닫기 버튼만 누르면 앱이 계속 실행될 수 있습니다. 복귀를 켜고 연 채팅만 대상입니다. 수동 복귀는 **Continue → API 대화 선택 → Fork to Codex**를 사용합니다. 두 프로필의 채팅 ID는 서로 다르며 원본에 내용을 자동으로 합치지 않습니다.
 
 대화를 분기하기 전에 진행 중인 답변을 마쳐 주세요. 목록에서 대화를 찾기 어려우면 **Refresh**, **Rescan**, **Include unassigned chats**를 사용합니다. 두 프로필을 모두 조회합니다. 아직 메시지를 보내지 않은 빈 대화는 목록에 늦게 보일 수 있습니다. [프로젝트 선택 화면](docs/projects.png)
 

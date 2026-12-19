@@ -62,8 +62,8 @@ class MacLaunch(unittest.TestCase):
         stub.server_port=43210
         stub.state={"ticket":"temporary-ticket"}
         stub.running=set()
-        self.enterContext(patch.object(n,"new_return_chat",side_effect=AssertionError("Windows only")))
-        self.enterContext(patch.object(app.handoff,"watch",side_effect=AssertionError("Windows only")))
+        self.enterContext(patch.object(n,"new_return_chat",side_effect=AssertionError("Return unchecked")))
+        self.enterContext(patch.object(app.handoff,"watch",side_effect=AssertionError("Return unchecked")))
         client=self.enterContext(patch.object(projects,"ProjectClient"))
         client.return_value.__enter__.return_value.list.side_effect=self.list_rows
 
@@ -135,7 +135,7 @@ class MacLaunch(unittest.TestCase):
         rows=app.preferences(dict(action="projects"))["projects"]
         self.assertEqual(rows,[dict(kind="Local",name="Selected",path=str(self.project))])
         folder=app.preferences(dict(action="folder",project=rows[0]["path"]))["path"]
-        result=app.preferences(dict(action="run",project=folder,auto=True))
+        result=app.preferences(dict(action="run",project=folder,auto=False))
         self.assertIn("new chat",result["answer"])
         url,env=self.api_launch()
         parts=urlsplit(url)
@@ -177,20 +177,20 @@ class MacLaunch(unittest.TestCase):
         with (n.BASE/"instance.lock").open("a+b") as lock:
             host.lock_file(lock)
             with self.assertRaisesRegex(L.PluginError,"Check the API window"):
-                app.preferences(dict(action="run",project=str(self.project)))
+                app.preferences(dict(action="run",project=str(self.project),auto=False))
         self.api_launch()
         self.server.assert_not_called()
 
     def test_early_exit_does_not_retry_in_regular_app(self):
         self.desktop.return_value.wait.side_effect=[0]
         with self.assertRaisesRegex(L.PluginError,"process exited"):
-            app.preferences(dict(action="run",project=str(self.project)))
+            app.preferences(dict(action="run",project=str(self.project),auto=False))
         self.api_launch()
 
     def test_unverified_app_does_not_launch(self):
         self.trusted.clear()
         with self.assertRaisesRegex(L.PluginError,"signed"):
-            app.preferences(dict(action="run",project=str(self.project)))
+            app.preferences(dict(action="run",project=str(self.project),auto=False))
         self.desktop.assert_not_called()
 
     def test_bundled_cli_also_skips_unverified_app(self):
@@ -205,7 +205,7 @@ class MacLaunch(unittest.TestCase):
         n.BASE.mkdir(parents=True)
         n.PROFILE.symlink_to(d.HOME,target_is_directory=True)
         with self.assertRaisesRegex(L.PluginError,"isolate"):
-            app.preferences(dict(action="run",project=str(self.project)))
+            app.preferences(dict(action="run",project=str(self.project),auto=False))
         self.desktop.assert_not_called()
 
     def test_reject_nonlocal_or_missing_folders(self):
