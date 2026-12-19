@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs,urlsplit
 import json
+import io
 import os
 import sqlite3
 import sys
@@ -11,6 +12,8 @@ import unittest
 import uuid
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"plugins/api-in-codex"))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import install
 import api_in_codex as app
 import desktop as d
 import ledger as L
@@ -177,9 +180,11 @@ class Remote(unittest.TestCase):
                     self.assertNotIn(os.getenv(server.SERVER_KEY),str((args,env)))
                     self.assertNotIn(gate.state["ticket"],str(args))
                     self.assertNotIn("CODEX_THREAD_ID",env)
+                    self.assertEqual(args[args.index("--disable")+1],"plugins")
                     self.assertEqual(args[-3:],["resume",self.id,"-"])
                     self.assertIn("workspace-write" if edit else "read-only",args)
                     self.assertIn("127.0.0.1",str(args))
+                    self.assertIn('shell_environment_policy.set.'+server.WORKER+'="1"',args)
                     self.assertEqual(env["CODEX_HOME"],env["CODEX_SQLITE_HOME"])
                     self.assertNotEqual(env["CODEX_HOME"],str(d.HOME))
 
@@ -190,6 +195,35 @@ class Remote(unittest.TestCase):
                 server.run("one")
         with L.db() as con:
             self.assertIsNone(L.get(con,"remote:"+server.chat_key()))
+
+    def test_worker_cannot_request_another_run(self):
+        with patch.object(d,"HOME",(server.ROOT/"codex").resolve()),\
+                patch.object(server,"new_chat",side_effect=AssertionError("recursive worker")):
+            with self.assertRaisesRegex(L.PluginError,"Nested"):
+                server.command("remote-new")
+
+    def test_headless_setup_rejects_pipe(self):
+        with patch.object(install.host,"WINDOWS",True),patch.object(sys,"stdin",io.StringIO("untrusted")),\
+                patch.object(L,"preferences",side_effect=AssertionError("accepted piped key")):
+            with self.assertRaisesRegex(RuntimeError,"interactive Windows terminal"):
+                install.set_server_key()
+
+    @unittest.skipUnless(os.name=="nt","Windows DPAPI only")
+    def test_private_terminal_setup_and_cancel(self):
+        from contextlib import redirect_stdout
+        fake=os.environ[server.SERVER_KEY]
+        result=io.StringIO()
+        with patch.object(sys.stdin,"isatty",return_value=True),patch.object(sys.stderr,"isatty",return_value=True),\
+                patch("getpass.getpass",return_value=fake) as prompt,redirect_stdout(result):
+            install.set_server_key()
+            with patch("builtins.input",return_value="n"):
+                install.set_server_key()
+            prompt.assert_called_once()
+        self.assertNotIn(fake,result.getvalue())
+        with L.db() as con:
+            self.assertNotIn(fake.encode(),L.get(con,"key"))
+        self.assertEqual(L.begin("probe",L.state()["revision"]),fake)
+        L.finish("probe","done")
 
 
 if __name__=="__main__":

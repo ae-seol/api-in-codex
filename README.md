@@ -4,7 +4,7 @@ Open a local API desktop or a paired computer's chat in an official Windows desk
 
 [한국어 사용법](README.ko.md)
 
-**0.12.0** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
+**0.12.1** supports a Windows controller and server commands on Windows and Linux. The server must already be reachable in Codex Remote for the window workflow.
 
 ## Run
 
@@ -56,7 +56,9 @@ Set-Location -LiteralPath .\api-in-codex
 
 On a Linux host with Python 3.10+, run `python3 -I -B install.py install-quiet` and `python3 -I -B install.py verify` in the checkout. This installs the commands. It does not establish a new device pairing or add Remote Control availability to an unsupported host.
 
-On Windows, enter the host's project key privately in its own **API in Codex** settings. For a headless host, a secret manager can supply `API_IN_CODEX_SERVER_KEY` to the server command. That variable takes precedence over the saved Windows key. Keep it out of chat, shell history, projects and general-purpose job environments. If the shell filters secrets, `remote status` reports a missing key. Never send a key to the controller.
+On Windows, save the host's key in its **API in Codex** settings. You can also run `.\Install.cmd --server-key` yourself in a private, interactive Windows terminal on that computer. The hidden prompt saves the same user-scoped Windows DPAPI key as Settings. It refuses piped input. A new key replaces the desktop key for that Windows user.
+
+For a headless host, a secret manager can supply `API_IN_CODEX_SERVER_KEY` to the server command. That variable takes precedence over the saved Windows key. Keep it out of chat, shell history, projects and general-purpose job environments. If the shell filters secrets, `remote status` reports a missing key. Never send a key to the controller.
 
 | In the connected chat | Result |
 | --- | --- |
@@ -68,7 +70,7 @@ On Windows, enter the host's project key privately in its own **API in Codex** s
 
 The visible chat keeps its original provider. It receives the request, invokes the plugin and displays the result. Only explicit Run and Edit tasks go to the host's project API through a separate [Codex CLI session](https://learn.chatgpt.com/docs/non-interactive-mode). Each session is scoped to a chat and working directory. It sees earlier API turns, its own instructions and tool results. Ordinary chat history and attachments are not automatically forwarded. Regular messages, the outer chat's compact operation and its tool handling continue to use that chat's provider.
 
-The server starts a short-lived authenticated loopback listener for each Run or Edit. Only the server-side adapter uses the project key. It sends requests to the OpenAI API and gives the worker a temporary local token. A task can make multiple paid requests. Installation, navigation and creating a blank thread do not invoke the project API. The outer chat may consume its normal usage. If the app does not prefill a draft, type the command above.
+The server starts a short-lived authenticated loopback listener for each Run or Edit. Only the server-side adapter uses the project key. It sends requests to the OpenAI API and gives the worker a temporary local token. The CLI worker uses built-in tools with plugin loading disabled to avoid downloading another marketplace. The connected app keeps its plugins. A task can make multiple paid requests. Installation, navigation and creating a blank thread do not invoke the project API. The outer chat may consume its normal usage. If the app does not prefill a draft, type the command above.
 
 ## Project chats
 

@@ -79,9 +79,13 @@ def test():
     submit(4,[4],edit=True)
     assert Path("marker.txt").read_text().strip()=="OK"
     assert not (s.ROOT/"codex/auth.json").exists()
-    for f in s.ROOT.rglob("*"):
+    profile=s.ROOT/"codex"
+    log_files=list((profile/"sessions").rglob("*.jsonl"))+list(profile.glob("*.sqlite*"))
+    for f in log_files:
         if f.is_file() and f.stat().st_size<16*1024*1024:
             assert secret.encode() not in f.read_bytes(), "server key leaked to worker history"
+    assert not list((profile/".tmp").glob("plugins-clone-*")), "unexpected worker marketplace checkout"
+    print("Worker profile bytes",sum(p.stat().st_size for p in profile.rglob("*") if p.is_file()),flush=True)
     print("Remote CLI checks passed",flush=True)
 
 

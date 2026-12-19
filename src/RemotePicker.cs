@@ -37,7 +37,7 @@ internal sealed partial class Settings {
         remoteChats.Items.Clear();
         remoteLink.Clear();
         Button("Browse").Content="Back";
-        Label("Subtitle").Text="Remote  ·  Connected desktop";
+        Label("Subtitle").Text="Remote  ·  Paired device";
         Label("Folder").Text=Text(row,"name");
         Label("PathLabel").Text=Text(row,"path");
         Label("PathLabel").ToolTip=Text(row,"path");
@@ -95,7 +95,7 @@ internal sealed partial class Settings {
             if(Text(chat,"id")==id)remoteChats.SelectedItem=item;
         }
         int count=remoteChats.Items.Count;
-        Label("RemoteCount").Text=count+(count==1?" chat":" chats")+"  ·  On this PC";
+        Label("RemoteCount").Text=count+(count==1?" chat":" chats")+"  ·  Cached here";
         if(count==1)remoteChats.SelectedIndex=0;
         if(remoteChats.SelectedItem!=null)remoteChats.ScrollIntoView(remoteChats.SelectedItem);
     }

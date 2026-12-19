@@ -106,7 +106,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.12.0":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.12.1":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint
@@ -186,6 +186,27 @@ def install(content, target, manifest, version):
         raise
 
 
+def set_server_key():
+    """Private, interactive Windows setup. Never take a secret from argv or a pipe."""
+    if not host.WINDOWS or not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise RuntimeError("Use an interactive Windows terminal on the host. Never send a key in chat.")
+    import getpass
+    import warnings
+    import ledger
+    state=ledger.state()
+    if state["ready"] and input("Replace the saved project key on this PC? [y/N] ").strip().lower()!="y":
+        print("Existing key kept.")
+        return
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error",getpass.GetPassWarning)
+            key=getpass.getpass("Project key (input hidden)  ")
+        ledger.preferences({"action":"save","revision":state["revision"],"key":key})
+    except (EOFError,getpass.GetPassWarning,ledger.PluginError):
+        raise RuntimeError("Key was not saved. Check your terminal, key and active requests.") from None
+    print("Project key saved for this Windows user.")
+
+
 def main(action):
     if sys.version_info < ((3, 11) if host.WINDOWS else (3, 10)):
         raise RuntimeError("Python 3.11+ on Windows or Python 3.10+ on Linux is required.")
@@ -201,6 +222,8 @@ def main(action):
         run("marketplace", "remove", MARKET)
         print("Unregistered. Your saved key and output files were kept.")
         return
+    if action == "server-key":
+        return set_server_key()
     content, target, manifest, version = read_package()
     if action == "verify":
         verify(content, target, version)

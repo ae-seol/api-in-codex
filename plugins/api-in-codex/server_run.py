@@ -105,10 +105,13 @@ def worker(server,session,edit):
     env.update(CODEX_SQLITE_HOME=str(profile),API_IN_CODEX_WORKER="1")
     provider=('{"name"="Server API",base_url="http://127.0.0.1:'+str(server.server_port)+
               '/v1",env_key="'+d.TOKEN+'",wire_api="responses",request_max_retries=0,stream_max_retries=0}')
+    # This temporary worker needs no copy of the desktop's plugin directory.
     args=[str(d.codex_executable()),"exec","--json","--skip-git-repo-check",
+          "--disable","plugins",
           "--sandbox","workspace-write" if edit else "read-only","-m",d.MODEL,
           "-c",'model_provider="'+PROVIDER+'"',"-c","model_providers."+PROVIDER+"="+provider,
-          "-c",'shell_environment_policy.exclude=["'+d.TOKEN+'","'+WORKER+'"]',
+          "-c",'shell_environment_policy.exclude=["'+d.TOKEN+'","'+SERVER_KEY+'"]',
+          "-c",'shell_environment_policy.set.'+WORKER+'="1"',
           "-c",'model_reasoning_effort="max"']
     if host.WINDOWS:
         args+=["-c","features.prefer_mxc=true"]
@@ -182,13 +185,18 @@ def run(task,edit=False):
 
 
 def command(op):
-    if os.getenv(WORKER):
+    if os.getenv(WORKER) or d.HOME==(ROOT/"codex").resolve():
         raise L.PluginError("Nested API runs are disabled.")
     if op=="remote-status":
         version=json.loads((d.ROOT/".codex-plugin/plugin.json").read_bytes())["version"]
+        try:
+            d.codex_executable()
+            cli=True
+        except L.PluginError:
+            cli=False
         return {"answer":"Server API · "+("key configured" if configured() else "key required"),
                 "chat":bool(L.THREAD.fullmatch(os.getenv("CODEX_THREAD_ID",""))),
-                "model":d.MODEL,"version":version}
+                "model":d.MODEL,"version":version,"cli":cli}
     if op=="remote-new":
         return new_chat()
     if op=="remote-reset":

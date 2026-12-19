@@ -50,7 +50,7 @@ internal static class Host {
                 throw new Exception("Use Install.cmd for setup or @API in Codex inside Codex.");
             string action=args[0];
             bool setup=action=="install" || action=="install-quiet";
-            bool maintenance=setup || action=="verify" || action=="remove";
+            bool maintenance=setup || action=="verify" || action=="remove" || action=="server-key";
             if(!maintenance && action!="run" && action!="chats" && action!="diagnose" && action!="update" && action!="setup"
                 && action!="status" && action!="window" && action!="hook"
                 && action!="remote-status" && action!="remote-new" && action!="remote-run"

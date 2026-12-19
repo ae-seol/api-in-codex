@@ -35,7 +35,12 @@ def codex_executable():
             return Path(exe)
         raise L.PluginError("Install the Codex CLI on this host.")
     local=Path(os.environ["LOCALAPPDATA"])
-    for folder in (local/"Programs/OpenAI/Codex/bin",local/"OpenAI/Codex/bin"):
+    folders=[local/"Programs/OpenAI/Codex/bin",local/"OpenAI/Codex/bin"]
+    folders.extend(Path(p.strip('"')) for p in os.get_exec_path() if p)
+    for folder in folders:
+        if (not folder.is_absolute() or not folder.drive.endswith(":") or
+                folder.resolve() in (ROOT,Path.cwd().resolve())):
+            continue
         path=folder/"codex.exe"
         if path.is_file():
             return path

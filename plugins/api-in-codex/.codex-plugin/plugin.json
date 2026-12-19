@@ -1,6 +1,6 @@
 {
   "name": "api-in-codex",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Open an API desktop or run a task on a paired computer with its own project key.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",
