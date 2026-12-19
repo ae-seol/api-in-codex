@@ -85,6 +85,33 @@ class Devices(unittest.TestCase):
         self.assertEqual(L.begin("third",L.state()["revision"]),self.key)
         L.finish("third","done")
 
+    def test_automatic_public_reply_is_bound_and_never_approved(self):
+        import visible
+        q,r=self.offer()
+        self.use("a")
+        prefix=k.reply_prefix(self.device,self.tid)
+        self.assertEqual(prefix,r["reply"][:27])
+        self.assertIsNone(k.reply_prefix(self.device,str(uuid.uuid4())))
+        with patch.object(remote,"entry",return_value=("project",self.device,"folder","Name",1)),\
+             patch.object(remote,"chats",return_value=[{"id":self.tid}]),patch.object(remote.host,"WINDOWS",True),\
+             patch.object(k,"confirm",side_effect=AssertionError("automatic approval")),\
+             patch.object(visible,"read",return_value=r["reply"]) as read:
+            result=remote.device_setup("project",self.tid)
+            read.assert_called_once_with(prefix)
+            self.assertEqual(result,dict(invitations=[],reply=r["reply"],fingerprint=r["fingerprint"]))
+            self.assertEqual(k.reply_prefix(self.device,self.tid),prefix)
+            self.assertNotIn(self.key,str(result))
+            read.return_value="AIC1R_"+"A"*160
+            self.assertEqual(remote.device_setup("project",self.tid),{"invitations":[]})
+            raw=k.unpack("R",r["reply"])
+            read.return_value=k.token("R",raw[:-1]+bytes([raw[-1]^1]))
+            with self.assertRaises(L.PluginError):
+                remote.device_setup("project",self.tid)
+            read.reset_mock()
+            with self.assertRaises(L.PluginError):
+                remote.device_setup("project",str(uuid.uuid4()))
+            read.assert_not_called()
+
     def test_other_chat_device_and_altered_package(self):
         r,c=self.approve()
         self.use("b")

@@ -21,9 +21,27 @@ import native
 import projects
 import remote
 import server_run as server
+import visible
 
 
 class Remote(unittest.TestCase):
+    def test_visible_receipts_are_only_sanitized_reports(self):
+        raw=("private=do not copy\nhttp=200\nrequests=1\nresumed=false\nrequestref=abcd12345678\n"
+             "servicetier=default\neffort=max\nhttp=200\nrequests=1\nresumed=true\n"
+             "requestref=001122334455\nservicetier=fast\nverified=true\nindexed=true")
+        with patch.object(visible.host,"WINDOWS",True),patch.object(visible,"read",return_value=raw):
+            result=app.main("receipts")
+            self.assertEqual([row["serviceTier"] for row in result["receipts"]],["default","fast"])
+            self.assertNotIn("verified",result)
+            self.assertNotIn("private",str(result))
+            self.assertTrue(visible.receipts("a1b2c3d4e5")["indexed"])
+            with self.assertRaises(L.PluginError):
+                visible.receipts("arbitrary text")
+        for data in ("requestref=invalid","http=200\nmessage=private","requestref=001122334455"):
+            self.assertEqual(visible.parse(data)[0],[])
+        with patch.object(visible.host,"WINDOWS",False),patch.object(visible.subprocess,"run",side_effect=AssertionError("reader")):
+            self.assertEqual(visible.read("receipts"),"")
+
     def setUp(self):
         box=tempfile.TemporaryDirectory()
         self.addCleanup(box.cleanup)

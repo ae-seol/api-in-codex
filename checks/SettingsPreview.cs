@@ -49,6 +49,13 @@ internal sealed partial class Settings {
 
     [STAThread]
     public static int PreviewMain() {
+        string prefix="AIC1R_"+new String('a',21),reply=prefix+new String('Z',139);
+        Check(RemoteReader.Extract(prefix,new[]{"private text",reply,"other text"})==reply,"match public transaction");
+        Check(RemoteReader.Extract(prefix,new[]{reply,prefix+new String('X',139)})=="","ambiguous code");
+        Check(RemoteReader.Extract(prefix,new[]{"AIC1D_"+new String('Z',160)})=="","ignore encrypted input");
+        string[] demo={"private", "requestRef=111111111111", "deadbeef00", "http", "200", "requestRef", "abcdef123456", "serviceTier=fast"};
+        Check(RemoteReader.Extract("deadbeef00",demo)=="http=200\nrequestref=abcdef123456\nservicetier=fast\n","safe receipt");
+        Check(RemoteReader.Extract("deadbeef11",demo)=="","different test tag");
         var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         Environment.SetEnvironmentVariable("API_IN_CODEX_PROJECT",Environment.CurrentDirectory);
@@ -85,7 +92,18 @@ internal sealed partial class Settings {
         t.Preview("share-key");
         t.Find<Expander>("Manual").IsExpanded=true;
         t.Preview("manual");
+        t.Find<Expander>("Manual").IsExpanded=false;
+        t.invitations.Items.Clear();
+        t.RemoteControls();
+        t.Preview("prepare");
+        t.Click("PrepareDevice");
+        Check(t.waitForDevice.IsEnabled && t.waitingChat==t.SelectedRemoteId(),"wait for matching request");
+        t.Click("CheckDevice");
+        Check(!t.waitForDevice.IsEnabled && t.verifiedFingerprint=="AE12-3478-BC89-43DE","auto read");
+        Check(!t.closed && t.Button("PrepareDevice").Content.ToString().StartsWith("Review"),"still needs approval");
+        t.Preview("matched");
         t.Click("DeviceSetup");t.Click("Browse");
+        Check(t.waitingChat==null && t.verifiedFingerprint==null && t.deviceReply.Text=="","cleared reply");
         t.search.Text="codex://threads/00000000-0000-4000-9000-000000000002";
         t.Click("UseProject");
         Settle(()=>t.choosingBusy);

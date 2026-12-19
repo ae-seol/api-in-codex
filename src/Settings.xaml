@@ -193,9 +193,9 @@
             <StackPanel Margin="0,11,0,0">
               <DockPanel>
                 <Button Name="RemoteSetup" Content="Install only" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="Prepare an install draft without sharing a key."/>
-                <Button Name="RequestCode" Content="Request a public code  ↗"/>
+                <Button Name="RequestCode" Content="Use a setup chat  ↗"/>
               </DockPanel>
-              <TextBlock Text="For older versions or a missing invitation, send the request above and paste the public reply here."
+              <TextBlock Text="If automatic reading fails after Prepare device, paste only the public reply here."
                          FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="1,9,0,8"/>
               <Border BorderBrush="#D5D5D5" BorderThickness="1" CornerRadius="8" Padding="10,0" Height="34">
                 <Grid>

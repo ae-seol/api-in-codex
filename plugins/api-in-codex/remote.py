@@ -22,7 +22,8 @@ ACTIVATE=(
     MENTION+" remote on. Enable API mode in this chat only. Until I say API off, "
     "pass each of my following ordinary text requests once to the installed plugin's remote-next command "
     "on this computer. Keep the project folder. Use remote-next-edit only for edits I explicitly request. "
-    "Return the API answer, request count, serviceTier and requestRef. If the plugin fails, report the error and stop. "
+    "Return the API answer. End each success with the plugin's requests, serviceTier and requestRef as name=value pairs. "
+    "If the plugin fails, report the error and stop. "
     "Do not forward credentials, previous messages, or setup commands. No prompt hooks. "
     "If I include a first task below, handle it immediately after activation.\n\nFirst task (optional)\n"
 )
@@ -206,13 +207,13 @@ def transfer_draft(device,tid,action,reply,name,check,activate=False):
     import device_keys
     if action=="offer":
         request=device_keys.start(device,tid)
-        return ("Set up API in Codex on this paired computer. If 0.13.0 or newer is installed, reuse it. "
+        return ("Set up API in Codex on this paired computer. If 0.14.1 or newer is installed, reuse it. "
                 "Otherwise, "+INSTALL+" "
                 "In this same chat, from the original project, run the installed remote-offer action. "
                 "On Windows use ApiInCodexHost.exe. On Linux use python3 -I -B -X utf8 api_in_codex.py. "
                 "Use stdin current:"+request[:22]+" to read this public transfer request: "+request+
                 " . If the marker is unavailable, pass the public request itself on stdin. "
-                "Return only the exact 166-character AIC1R_ response in a code block and the fingerprint. "
+                "Return the complete 166-character AIC1R_ public reply on a single line and the fingerprint separately. "
                 "If a key already exists, stop without overwriting it. Never reveal credentials.")
     if not (host.WINDOWS or host.MAC):
         raise L.PluginError("Use the interactive terminal on the sending computer.")
@@ -234,9 +235,22 @@ def transfer_draft(device,tid,action,reply,name,check,activate=False):
              "Stop on API off." if activate else ""))
 
 
-def device_setup(ref):
+def device_setup(ref,waiting=None):
     import enrollment
     _,device,_,_,_=entry(ref)
+    if waiting is not None:
+        import device_keys
+        import visible
+        if not host.WINDOWS or not any(r["id"]==waiting for r in chats(ref)):
+            raise L.PluginError("Select the original setup chat.")
+        prefix=device_keys.reply_prefix(device,waiting)
+        if not prefix:
+            raise L.PluginError("No pending request in this chat.")
+        reply=visible.read(prefix)
+        if reply and reply.startswith(prefix) and re.fullmatch("AIC1R_[a-zA-Z0-9_-]{160}",reply):
+            request,answer,_=device_keys.validate_reply(device,waiting,reply)
+            return {"invitations":[],"reply":reply,"fingerprint":device_keys.mark(request,answer)}
+        return {"invitations":[]}
     return {"invitations":enrollment.pending(device)}
 
 

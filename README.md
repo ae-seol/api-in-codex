@@ -2,7 +2,7 @@
 
 Start a new project API chat in a separate desktop profile, or relay text to a server API session on a computer you already control through Codex Remote.
 
-**Version 0.14.1** · [한국어 사용법](README.ko.md) · [Download](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip)
+**Version 0.14.2** · [한국어 사용법](README.ko.md) · [Download](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip)
 
 ## Run locally
 
@@ -31,18 +31,22 @@ Use [Codex Remote](https://learn.chatgpt.com/docs/remote-connections) and the ho
 
 | Starting point | On the receiver | Manual sends |
 | --- | --- | --- |
-| Direct installation with receive mode | Run `.\Install.cmd --receive` on Windows or `python3 -I -B install.py install-receiver` on Linux or macOS. | One after approval |
+| Direct installation with receive mode | Run `.\Install.cmd --receive` on Windows or `python3 -I -B install.py install-receiver` on Linux or macOS. | One after approval if the invitation is visible |
 | Installed without receive mode | Send `@API in Codex remote prepare` in a chat on that computer. | Preparation and import |
 | Install from the controller | In local Settings select **Change → Remote project → Use project → Device setup → Prepare device** and send the draft. | Installation and import |
 
 Receive mode creates a dedicated setup chat using one ordinary signed-in Codex turn when a key is missing. It uses a fixed setup notice, with no project key or work conversation. The host publishes a 45-minute public invitation in the new chat title. Standard installation and updates do not create this chat. Existing keys are preserved.
 
-1. On the sending computer open **Device setup** in a project on the receiving computer. **Refresh** reads the local paired catalog. After **Prepare device**, Windows checks for an invitation for up to four minutes while the setup panel is open.
-2. Choose **Review device**. Compare all four fingerprint groups with the output on the receiving computer. Titles and device names alone cannot prove identity. Reject unknown invitations and mismatches.
-3. Approve locally, then press **Send** on the encrypted draft in the dedicated setup chat. Check the receiving computer's confirmation. The public code is picked up automatically when the invitation is indexed.
-4. For an older host or a missing invitation, Windows offers **Other options → Request a public code**. Send that request, paste the public `AIC1R_` reply, compare fingerprints and approve. Send the encrypted draft in the same chat. **Install only** skips key sharing.
+1. On the sending computer open **Device setup** in a project on the receiving computer. **Refresh** checks the paired chat catalog. If the invitation appears, go straight to **Review device**.
+2. If the listing is delayed or the receiver needs installation, choose **Prepare device**. On Windows this prepares a request in the selected chat. Press **Send** and keep the public reply visible. For up to four minutes while setup is open, the plugin checks only the dedicated Remote window for the matching public code. It validates the proof against the request, device, chat and expiry. Close setup to stop checking.
+3. Choose **Review device**. Compare all four fingerprint groups with the output on the receiving computer. Reject unknown invitations and mismatches. Approve locally, then press **Send** on the encrypted draft in the matching chat. Check the receiving computer's confirmation.
+4. If Windows cannot read the reply, try **Refresh** with the public code visible or paste only the `AIC1R_` reply under **Other options**. **Use a setup chat** requests a separate receive-mode invitation. **Install only** skips key sharing. Mac uses the catalog-based setup flow.
 
 ![Device setup](docs/share-key.png)
+
+![Matching public reply on Windows](docs/matched.png)
+
+On Windows, `@API in Codex receipts` reads up to two recent structured receipt summaries shown in the separate Remote window. It makes no model request. The open conversation can change, so confirm the device and chat. Displayed values are informational. Only the API dashboard establishes charges. Windows UI Automation checks for the registered desktop package and the plugin's Remote profile. The reader has no click, input, clipboard or screenshot capability. It does not store conversation text. Hidden, unloaded or differently formatted text can be unavailable.
 
 Only approve your own computers. Each copy can incur charges and authorize further copies. Disconnecting or uninstalling leaves the stored key in place. Revoke or rotate a lost key at OpenAI. Never put a raw key in a chat, URL, project or shell command. The one-time encrypted package may remain in desktop and link history.
 
@@ -74,6 +78,7 @@ A separate Remote window reuses the existing sign-in. No SSH, additional pairing
 | `@API in Codex run` | New project API chat |
 | `@API in Codex chats` | Chats from both profiles |
 | `@API in Codex status` | Key availability and last launch |
+| `@API in Codex receipts` | Read the open Remote window's recent receipt fields on Windows |
 | `@API in Codex diagnose` | Local history counts and index checks |
 | `@API in Codex update` | Verify and install an updated version |
 
@@ -100,3 +105,4 @@ On Windows, return on close is checked by default for a branch from Codex to API
 - Linux servers need Python 3.10+ and a full CLI with `bwrap` for sandboxed tools. Use `python3 -I -B install.py install-quiet` and `python3 -I -B install.py verify`. The same entry point accepts `server-key` and `remove`. An invocation-specific `API_IN_CODEX_SERVER_KEY` takes precedence over local storage. The server needs no GUI.
 - The Mac desktop launcher is experimental. Use Python 3.11+, the signed app in Applications and `python3 -I -B install.py install`. Intel Mac Python, plugin installation, the CLI, encryption and AppKit window rendering were exercised under Darling on WSL. The official desktop needs Apple frameworks missing from that environment, including `Intents.framework`. Native macOS and Apple Silicon remain unverified.
 - Run `checks/keys.py`, `checks/remote.py`, `checks/speed.py`, `checks/enrollment_cli.py` and `checks/server_cli.py` with `python -I -B -X utf8`. `checks/picker_cli.py` needs Python 3.11+ and the Astra 6.3 catalog. Windows also supports `checks/launcher.py`, `checks/roundtrip.py` and `.\checks\settings.ps1`. These checks use temporary data and local responses. `checks/peer_live.py` is a separate opt-in paid check for an installed, authorized host. It needs an explicit test label, runs one Standard task and one Fast task and creates a regular setup chat with a short result in its title.
+- With the matching result open in the Windows Remote window, run `python -I -B -X utf8 checks/peer_read.py <test-label>` to check the displayed receipt fields without submitting another task. This checks the visible report only.

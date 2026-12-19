@@ -68,7 +68,7 @@ def launch(project,profile="API",thread=None):
 def preferences(data):
     action=data.get("action")
     if action=="device-setup":
-        return remote.device_setup(data.get("ref"))
+        return remote.device_setup(data.get("ref"),data.get("waiting"))
     if action=="resolve-link":
         return remote.resolve_link(data.get("link"))
     if action=="remote-chats":
@@ -131,6 +131,9 @@ def main(op):
         return server_run.command(op)
     if op=="diagnose":
         return projects.diagnose(native.PROFILE,project_path(str(Path.cwd())))
+    if op=="receipts":
+        import visible
+        return visible.receipts()
     if op=="status":
         if not (host.WINDOWS or host.MAC):
             import server_run

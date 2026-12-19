@@ -168,7 +168,18 @@ def confirm(label,tid,fingerprint):
     return hmac.compare_digest(input("Type the receiving fingerprint to approve  ").strip(),fingerprint)
 
 
-def seal(device,tid,reply,label):
+def reply_prefix(device,tid):
+    """Limit a Windows lookup to the active request in this device and thread."""
+    target=b"".join(binding(device,tid))
+    with L.db() as con:
+        clean(con)
+        matches=[row[0][:16] for row in con.execute("SELECT val FROM kv WHERE name LIKE 'transfer:send:%'")
+                 if row[0][16:48]==target]
+    # 21 base64url characters belong entirely to the 16-byte transaction ID.
+    return token("R",matches[0])[:27] if len(matches)==1 else None
+
+
+def validate_reply(device,tid,reply):
     expected=binding(device,tid)
     answer=unpack("R",reply)
     if len(answer)!=120:
@@ -180,11 +191,17 @@ def seal(device,tid,reply,label):
     validate(request,expected)
     if keybox.box(answer[48:],private,recipient,opening=True)!=sha(request):
         raise L.PluginError("Invalid device proof.")
+    return request,answer,revision
+
+
+def seal(device,tid,reply,label):
+    request,answer,revision=validate_reply(device,tid,reply)
+    tx,recipient=answer[:16],answer[16:48]
     if not confirm(label,tid,mark(request,answer)):
         raise L.PluginError("Cancelled. No key sent.")
     with L.db() as con:
         current,private,_=saved(con,"send",tx)
-        validate(request,expected)
+        validate(current,binding(device,tid))
         if current!=request or L.get(con,"revision_v4",0)!=revision or L.get(con,"key") is None:
             raise L.PluginError("Key or device changed. Start again.")
         key=L.protect(L.get(con,"key"),True)

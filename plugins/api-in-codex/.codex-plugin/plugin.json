@@ -1,6 +1,6 @@
 {
   "name": "api-in-codex",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "Start an API chat or relay text through a paired computer.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",

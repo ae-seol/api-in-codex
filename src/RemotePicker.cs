@@ -12,6 +12,8 @@ internal sealed partial class Settings {
     ComboBox remoteChats, invitations;
     TextBox remoteLink,deviceReply;
     bool sharing,checking;
+    string waitingChat,verifiedFingerprint;
+    int setupGeneration;
     readonly System.Windows.Threading.DispatcherTimer waitForDevice=
         new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromSeconds(5)};
     DateTime waitUntil;
@@ -29,15 +31,20 @@ internal sealed partial class Settings {
             if(codes.Count!=1){Notice("Paste a single complete public reply.",true);return;}
             deviceReply.Text=codes[0].Value;Notice("");
         });
-        deviceReply.TextChanged+=(s,e)=>RemoteControls();
+        deviceReply.TextChanged+=(s,e)=>{
+            verifiedFingerprint=null;
+            if(deviceReply.Text.Length>0)waitForDevice.Stop();
+            RemoteControls();
+        };
         Button("DeviceSetup").Click+=(s,e)=>ShowTransfer(!sharing);
-        Button("RequestCode").Click+=(s,e)=>RemoteAction("offer");
+        Button("RequestCode").Click+=(s,e)=>RemoteAction("prepare");
         Button("ApproveKey").Click+=(s,e)=>RemoteAction("approve");
         Button("RemoteOpen").Click+=(s,e)=>RemoteAction("open");
         Button("RemoteRun").Click+=(s,e)=>RemoteAction(Existing()?"run":"new");
         Button("RemoteSetup").Click+=(s,e)=>RemoteAction("setup");
         Button("RemoteRefresh").Click+=(s,e)=>RefreshRemote(null);
-        Button("PrepareDevice").Click+=(s,e)=>RemoteAction(invitations.Items.Count>0?"register":"prepare");
+        Button("PrepareDevice").Click+=(s,e)=>RemoteAction(invitations.Items.Count>0?"register":
+            verifiedFingerprint!=null?"approve":"offer");
         Button("CheckDevice").Click+=(s,e)=>CheckDevice();
         Find<RadioButton>("Fresh").Checked+=(s,e)=>{remoteLink.Clear();RemoteControls();};
         Find<RadioButton>("Existing").Checked+=(s,e)=>RemoteControls();
@@ -47,7 +54,11 @@ internal sealed partial class Settings {
         remoteLink.TextChanged+=(s,e)=>RemoteControls();
         remoteChats.SelectionChanged+=(s,e)=>RemoteControls();
         waitForDevice.Tick+=(s,e)=>{
-            if(closed || !sharing || DateTime.UtcNow>waitUntil){waitForDevice.Stop();return;}
+            if(closed || !sharing || DateTime.UtcNow>waitUntil){
+                waitForDevice.Stop();
+                if(!closed)RemoteControls();
+                return;
+            }
             CheckDevice();
         };
         win.Closed+=(s,e)=>waitForDevice.Stop();
@@ -96,6 +107,8 @@ internal sealed partial class Settings {
     void ShowTransfer(bool show) {
         sharing=show;
         waitForDevice.Stop();
+        setupGeneration++;
+        waitingChat=verifiedFingerprint=null;
         invitations.Items.Clear();
         deviceReply.Clear();
         Find<Expander>("Manual").IsExpanded=false;
@@ -112,10 +125,18 @@ internal sealed partial class Settings {
         if(choosingBusy || checking || remote==null || !sharing || closed)return;
         Row selected=remote;
         string reference=Text(selected,"ref");
+        int generation=setupGeneration;
+        string waiting=waitingChat,previous=deviceReply.Text;
         checking=true;RemoteControls();
         try {
-            Row result=await Task.Run(()=>Exchange(new {action="device-setup",@ref=reference}));
-            if(closed || !sharing || remote!=selected)return;
+            Row result=await Task.Run(()=>Exchange(new {action="device-setup",@ref=reference,waiting=waiting}));
+            if(closed || !sharing || remote!=selected || generation!=setupGeneration || previous!=deviceReply.Text)return;
+            if(waiting!=null && waiting==SelectedRemoteId() && result.ContainsKey("reply")){
+                deviceReply.Text=Text(result,"reply");
+                verifiedFingerprint=Text(result,"fingerprint");
+                waitForDevice.Stop();
+                Notice("");
+            }
             invitations.Items.Clear();
             foreach(Row item in (IList)result["invitations"]) {
                 invitations.Items.Add(new ComboBoxItem{Tag=item,Content="Fingerprint   "+Text(item,"fingerprint")});
@@ -123,7 +144,9 @@ internal sealed partial class Settings {
             if(invitations.Items.Count==1)invitations.SelectedIndex=0;
             if(invitations.Items.Count>0){waitForDevice.Stop();Notice("");}
         } catch(Exception ex) {
-            if(!closed && sharing && selected==remote){invitations.Items.Clear();Notice(ex.Message,true);}
+            if(!closed && sharing && selected==remote && generation==setupGeneration){
+                waitForDevice.Stop();invitations.Items.Clear();Notice(ex.Message,true);
+            }
         } finally {checking=false;if(!closed)RemoteControls();}
     }
 
@@ -147,9 +170,9 @@ internal sealed partial class Settings {
             && remoteLink.Text.Contains("?hostId=");
         Button("RemoteRun").IsEnabled=available && ((selected && !link) || pairedLink);
         Button("RemoteRun").Content=existing?"Run here  ↗":"Run  ↗";
-        Button("RemoteSetup").IsEnabled=!choosingBusy && sharing && selected && !link;
+        Button("RemoteSetup").IsEnabled=!choosingBusy && !checking && sharing && selected && !link;
         Button("DeviceSetup").IsEnabled=!choosingBusy && !link;
-        bool manual=!choosingBusy && sharing && ready && selected && !link;
+        bool manual=!choosingBusy && !checking && sharing && ready && selected && !link;
         deviceReply.IsEnabled=Button("RequestCode").IsEnabled=Find<CheckBox>("VerifyCopy").IsEnabled=
             Find<CheckBox>("StartCopy").IsEnabled=manual;
         Label("ReplyHint").Visibility=deviceReply.Text.Length==0?Visibility.Visible:Visibility.Hidden;
@@ -160,16 +183,21 @@ internal sealed partial class Settings {
             !selected?"Start a chat in this project in Codex, then refresh. You can also paste a link under Existing chat.":
             existing?"Run here prepares an API draft. Add a task and send it. Open resumes the chat as it is.":
             "Send the draft here, then follow the link to your new API chat.";
-        bool pending=invitations.Items.Count>0;
+        bool pending=invitations.Items.Count>0,matched=verifiedFingerprint!=null && waitingChat==SelectedRemoteId();
+        bool waiting=waitForDevice.IsEnabled;
         invitations.Visibility=pending?Visibility.Visible:Visibility.Collapsed;
         invitations.IsEnabled=Button("CheckDevice").IsEnabled=!checking && !choosingBusy;
-        Button("PrepareDevice").IsEnabled=ready && !checking && !choosingBusy &&
+        Button("PrepareDevice").IsEnabled=ready && !checking && !choosingBusy && !waiting &&
             (pending?invitations.SelectedItem!=null:selected);
-        Button("PrepareDevice").Content=pending?"Review device  ↗":"Prepare device  ↗";
-        Label("SetupText").Text=!ready?"Save a key in local Settings before sharing it.":checking?"Checking this device…":
+        Button("PrepareDevice").Content=pending||matched?"Review device  ↗":waiting?"Waiting…":"Prepare device  ↗";
+        Label("SetupText").Text=!ready?"Save a key in local Settings before sharing it.":
+            matched?"Fingerprint   "+verifiedFingerprint+"\nCompare it on the receiving device before approval.":
             pending?"Compare all four groups with the receiving computer. Approve once, then send the encrypted draft in the setup chat.":
-            waitForDevice.IsEnabled?"Send the setup request in Codex. Waiting for the device invitation…":
-            "No invitation found. Receive mode creates one setup chat using a regular Codex turn. If needed, send an install request below.";
+            waiting?(waitingChat==null?"Send the setup request. Waiting for an invitation…":
+                "Send the draft and leave the reply visible. Checking this Remote window for the matching public code…"):
+            checking?"Checking this device…":
+            waitingChat!=null?"No automatic match. Refresh or paste the public reply under Other options.":
+            "No invitation yet. Prepare device opens a setup draft here and checks the separate Remote window for its public reply for up to 4 minutes.";
     }
 
     void DisplayRemote(IList rows,string id) {
@@ -216,8 +244,13 @@ internal sealed partial class Settings {
             Row result=await Task.Run(()=>Exchange(request));
             if(!closed){
                 Notice(Text(result,"answer"));
-                if(intent=="offer")deviceReply.Clear();
-                else if(intent=="prepare"){
+                if(intent=="offer" || intent=="prepare"){
+                    setupGeneration++;
+                    waitingChat=intent=="offer"?id:null;
+                    verifiedFingerprint=null;
+                    deviceReply.Clear();
+                    invitations.Items.Clear();
+                    Find<Expander>("Manual").IsExpanded=false;
                     waitUntil=DateTime.UtcNow.AddMinutes(4);waitForDevice.Start();
                 } else win.Close();
             }

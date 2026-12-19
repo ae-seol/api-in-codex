@@ -20,7 +20,13 @@ out={"read":dict(ready=True,revision=3,speedNotice="Last API response · gpt-6.3
      "resolve-link":dict(project=remote,id=rows[1]["id"],kind="remote"),
      "remote-open":dict(answer="Opened")}
 if data["action"]=="remote-open":
-    assert data["intent"]=="run" and data["id"]==rows[1]["id"] and data["separate"] and data["speed"]=="fast"
+    if data["intent"]=="offer":
+        assert data["id"]==rows[0]["id"] and data["speed"] is None
+    else:
+        assert data["intent"]=="run" and data["id"]==rows[1]["id"] and data["separate"] and data["speed"]=="fast"
+if data["action"]=="device-setup" and data.get("waiting"):
+    assert data["waiting"]==rows[0]["id"]
+    out["device-setup"]=dict(invitations=[],reply="AIC1R_"+"a"*160,fingerprint="AE12-3478-BC89-43DE")
 print(json.dumps(out[data["action"]]))
 '@
 [IO.File]::WriteAllText((Join-Path $testRoot "api_in_codex.py"),$fixture,[Text.UTF8Encoding]::new($false))
@@ -28,7 +34,7 @@ Push-Location -LiteralPath (Split-Path $PSScriptRoot -Parent)
 $oldLib=$env:LIB
 try {
     $env:LIB=$null
-    & $compiler /nologo /codepage:65001 /target:exe /main:PreviewEntry "/out:$output" "/lib:$framework\WPF" /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll /r:System.Xaml.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /resource:src\Settings.xaml,Settings.xaml src\Launcher.cs src\Settings.cs src\ProjectPicker.cs src\RemotePicker.cs src\FolderPicker.cs checks\SettingsPreview.cs
+    & $compiler /nologo /codepage:65001 /target:exe /main:PreviewEntry "/out:$output" "/lib:$framework\WPF" /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll /r:System.Xaml.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /resource:src\Settings.xaml,Settings.xaml src\Launcher.cs src\Settings.cs src\ProjectPicker.cs src\RemotePicker.cs src\RemoteReader.cs src\FolderPicker.cs checks\SettingsPreview.cs
     if($LASTEXITCODE){throw "Preview build failed"}
     & $output
     if($LASTEXITCODE){throw "Settings check failed"}
