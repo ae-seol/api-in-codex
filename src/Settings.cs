@@ -32,6 +32,7 @@ internal sealed class Settings {
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Settings.xaml")) {
             win=(Window)XamlReader.Load(stream);
         }
+        win.MaxHeight=Math.Max(300,SystemParameters.WorkArea.Height-24);
         key=Find<PasswordBox>("Secret");
         hint=Find<TextBlock>("Hint");
         forget=Find<Button>("Forget");
@@ -40,6 +41,7 @@ internal sealed class Settings {
         newest=Find<RadioButton>("NewAstra");
         single=Find<RadioButton>("Single");
         all=Find<RadioButton>("All");
+        foreach(var radio in new[]{sol,astra,newest}) radio.Checked+=(s,e)=>UpdateSpeed();
         all.Checked+=(s,e)=>Find<TextBlock>("ScopeNote").Text="Includes earlier prompts and final replies in this thread.";
         single.Checked+=(s,e)=>Find<TextBlock>("ScopeNote").Text="Only your current prompt is sent to OpenAI.";
         key.PasswordChanged+=(s,e)=>hint.Visibility=key.SecurePassword.Length==0?Visibility.Visible:Visibility.Hidden;
@@ -81,6 +83,33 @@ internal sealed class Settings {
         }
     }
 
+    void UpdateSpeed() {
+        var ultra=Find<RadioButton>("Ultrafast");
+        bool available=newest.IsChecked!=true;
+        if(!available && ultra.IsChecked==true) Find<RadioButton>("Standard").IsChecked=true;
+        ultra.IsEnabled=available;
+        ultra.ToolTip=available?"Requires API access to Ultrafast.":"Unavailable on GPT-6.3 Astra.";
+        Find<TextBlock>("SpeedNote").Text=available
+            ?"Fast and Ultrafast cost more per token."
+            :"Fast costs more. GPT-6.3 Astra does not support Ultrafast.";
+    }
+
+    string Selected(string group) {
+        foreach(RadioButton item in Find<Panel>(group).Children) {
+            if(item.IsChecked==true && item.IsEnabled) return (string)item.Tag;
+        }
+        return "default";
+    }
+
+    void SelectOption(string group, string value) {
+        RadioButton fallback=null;
+        foreach(RadioButton item in Find<Panel>(group).Children) {
+            if((string)item.Tag=="default") fallback=item;
+            if((string)item.Tag==value && item.IsEnabled) {item.IsChecked=true;return;}
+        }
+        fallback.IsChecked=true;
+    }
+
     void Load(Dictionary<string,object> state) {
         revision=Convert.ToInt32(state["revision"]);
         bool stored=(bool)state["key"];
@@ -92,6 +121,9 @@ internal sealed class Settings {
         key.Clear();
         string m=(string)state["model"];
         (m=="gpt-6.3-astra"?newest:m=="gpt-6.2-astra"?astra:sol).IsChecked=true;
+        UpdateSpeed();
+        SelectOption("Speed",(string)state["service_tier"]);
+        SelectOption("Effort",(string)state["effort"]);
         ((string)state["history"]=="all"?all:single).IsChecked=true;
         Find<TextBlock>("Problem").Visibility=Visibility.Collapsed;
     }
@@ -101,6 +133,7 @@ internal sealed class Settings {
             var state=Exchange(new { action=action, revision=revision,
                 key=action=="save"?key.Password:"",
                 model=newest.IsChecked==true?"gpt-6.3-astra":astra.IsChecked==true?"gpt-6.2-astra":"gpt-6.2-sol",
+                service_tier=Selected("Speed"),effort=Selected("Effort"),
                 history=all.IsChecked==true?"all":"single" });
             Load(state);
             if(action=="save")win.Close();

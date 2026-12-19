@@ -46,18 +46,23 @@
                 <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="pick" Property="BorderBrush" Value="#087E60"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value=".48"/>
+                <Setter Property="Cursor" Value="Arrow"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
     <Style x:Key="label" TargetType="TextBlock">
-      <Setter Property="Margin" Value="0,17,0,7"/>
+      <Setter Property="Margin" Value="0,13,0,6"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
   </Window.Resources>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
   <StackPanel Background="White">
-    <StackPanel Margin="26,22,26,20">
+    <StackPanel Margin="24,18,24,16">
       <Grid Margin="0,0,0,7">
         <StackPanel Orientation="Horizontal">
           <Border CornerRadius="9" Background="#0A463B" Width="35" Height="35">
@@ -75,7 +80,7 @@
       </Grid>
       <Grid>
         <TextBlock Text="Project API key" Style="{StaticResource label}"/>
-        <Button Name="Forget" Margin="0,16,0,6" Padding="2" Foreground="#A44537"
+        <Button Name="Forget" Margin="0,12,0,5" Padding="2" Foreground="#A44537"
                 FontSize="12" HorizontalAlignment="Right" Content="Remove key" Visibility="Collapsed"/>
       </Grid>
       <Border CornerRadius="7" BorderThickness="1" Padding="11,0" Height="41">
@@ -103,6 +108,31 @@
           <RadioButton Name="NewAstra" GroupName="Model" Content="GPT-6.3 Astra"/>
         </UniformGrid>
       </Border>
+      <TextBlock Text="Speed" Style="{StaticResource label}"/>
+      <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
+        <UniformGrid Name="Speed" Rows="1">
+          <RadioButton Name="Standard" GroupName="Speed" Tag="default" Content="Standard" IsChecked="True"/>
+          <RadioButton Name="Fast" GroupName="Speed" Tag="fast" Content="Fast"/>
+          <RadioButton Name="Ultrafast" GroupName="Speed" Tag="ultrafast" Content="Ultrafast"
+                       ToolTipService.ShowOnDisabled="True"/>
+        </UniformGrid>
+      </Border>
+      <TextBlock Name="SpeedNote" Foreground="#536560" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"
+                 Text="Fast and Ultrafast cost more per token."/>
+      <TextBlock Text="Reasoning effort" Style="{StaticResource label}"/>
+      <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
+        <UniformGrid Name="Effort" Rows="1">
+          <RadioButton Name="DefaultEffort" GroupName="Effort" Tag="default" Content="Default" IsChecked="True"
+                       ToolTip="Use the model's default reasoning effort."/>
+          <RadioButton Name="Low" GroupName="Effort" Tag="low" Content="Low"/>
+          <RadioButton Name="Medium" GroupName="Effort" Tag="medium" Content="Medium"/>
+          <RadioButton Name="High" GroupName="Effort" Tag="high" Content="High"/>
+          <RadioButton Name="XHigh" GroupName="Effort" Tag="xhigh" Content="X-High"/>
+          <RadioButton Name="Max" GroupName="Effort" Tag="max" Content="Max"/>
+        </UniformGrid>
+      </Border>
+      <TextBlock Foreground="#536560" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"
+                 Text="Higher effort can take longer and use more tokens."/>
       <TextBlock Text="Context" Style="{StaticResource label}"/>
       <Border CornerRadius="8" Background="#EFF3F2" Padding="2">
         <UniformGrid Rows="1">
@@ -112,7 +142,6 @@
       </Border>
       <TextBlock Name="ScopeNote" Foreground="#536560" FontSize="12" Margin="0,9,0,0" TextWrapping="Wrap"
                  Text="Only your current prompt is sent to OpenAI."/>
-      <TextBlock Foreground="#536560" FontSize="12" Margin="0,4,0,0" Text="Model and tool usage may incur API charges."/>
       <TextBlock Name="Problem" Foreground="#AF351F" Margin="0,10,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
     </StackPanel>
     <Border BorderBrush="#E3EBE8" BorderThickness="0,1,0,0" Padding="26,14" Background="#F8FAF9">
@@ -125,4 +154,5 @@
       </Grid>
     </Border>
   </StackPanel>
+  </ScrollViewer>
 </Window>

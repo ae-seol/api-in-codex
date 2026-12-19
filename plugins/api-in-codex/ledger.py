@@ -14,11 +14,23 @@ import time
 
 HOME = Path(os.environ["LOCALAPPDATA"]) / "API in Codex"
 MODELS = ("gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-astra")
+SPEEDS = {"default": "Standard", "fast": "Fast", "ultrafast": "Ultrafast"}
+EFFORTS = ("default", "low", "medium", "high", "xhigh", "max")
+ULTRAFAST_MODELS = ("gpt-6.2-sol", "gpt-6.2-astra")
 SECRET = re.compile(r"(?i)\b(?:sk-[\w-]{15,}|gh[pousr]_[\w-]{20,}|Bearer\s+[\w.-]{16,}|AKIA[A-Z0-9]{16}|-----BEGIN [^-\r\n]*PRIVATE KEY-----)")
 
 
 class PluginError(Exception):
     pass
+
+
+def validate_processing(model, service_tier, effort):
+    if model not in MODELS or not isinstance(service_tier, str) or service_tier not in SPEEDS:
+        raise PluginError("Invalid model or speed.")
+    if service_tier == "ultrafast" and model not in ULTRAFAST_MODELS:
+        raise PluginError("Ultrafast unavailable for this model.")
+    if effort not in EFFORTS:
+        raise PluginError("Invalid reasoning effort.")
 
 
 class Blob(ct.Structure):
@@ -86,8 +98,6 @@ def put(con, name, value):
 
 
 def _state(con):
-    # The first save explicitly opts in to the new tool-capable version.
-    # Existing v0.3 keys remain encrypted until then.
     cfg = json.loads(get(con, "settings_v1", "{}"))
     old = json.loads(get(con, "settings", "{}"))
     key = get(con, "key") is not None
@@ -99,6 +109,9 @@ def _state(con):
         "ready": key and bool(cfg),
         "revision": get(con, "revision_v4", 0),
         "model": cfg.get("model", old.get("model", MODELS[0])),
+        # Match v0.5.0: explicit Standard tier and no reasoning override.
+        "service_tier": cfg.get("service_tier", "default"),
+        "effort": cfg.get("effort", "default"),
         "history": cfg.get("history", old.get("history", "single")),
         "summary": summary,
     }
@@ -122,6 +135,12 @@ def preferences(data):
             con.execute("DELETE FROM kv")
             con.execute("DELETE FROM calls")
         elif data.get("action") == "save":
+            model = data.get("model")
+            tier = data.get("service_tier", s["service_tier"])
+            effort = data.get("effort", s["effort"])
+            validate_processing(model, tier, effort)
+            if data.get("history") not in ("all", "single"):
+                raise PluginError("Invalid context.")
             key = str(data.get("key", "")).strip()
             if key:
                 if not re.fullmatch(r"sk-proj-[A-Za-z0-9_-]{16,480}", key):
@@ -130,9 +149,8 @@ def preferences(data):
                 put(con, "last_tokens", None)
             elif not s["key"]:
                 raise PluginError("Enter a project API key.")
-            if data.get("model") not in MODELS or data.get("history") not in ("all", "single"):
-                raise PluginError("Check the selected model and context.")
-            put(con, "settings_v1", encode(dict(model=data["model"], history=data["history"])))
+            put(con, "settings_v1", encode(dict(model=model, history=data["history"],
+                                               service_tier=tier, effort=effort)))
             con.execute("DELETE FROM kv WHERE name LIKE 'mode:%' OR name IN ('settings','reply')")
         else:
             raise PluginError("Unknown settings action.")

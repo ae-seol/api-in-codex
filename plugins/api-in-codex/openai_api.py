@@ -6,7 +6,7 @@ import json
 import re
 import time
 
-from ledger import PluginError, SECRET, encode
+from ledger import PluginError, SECRET, encode, validate_processing
 
 HOST = "api.openai.com"
 MAX_RESPONSE = 96 * 1024 * 1024
@@ -15,6 +15,7 @@ TOOLS = [
     {"type": "code_interpreter", "container": {"type": "auto", "memory_limit": "1g"}},
 ]
 INSTRUCTIONS = """Answer the last user request in their language. For ordinary questions use text.
+For a bare connection test, reply with just OK. Skip preambles, setup advice and usage estimates.
 For requested artwork or photos use image_generation. For requested downloadable files such
 as PDF, Excel, slides, charts or archives, create actual finished files with Code Interpreter
 in /mnt/data and cite each final file using a sandbox:/mnt/data/... link. Check the files
@@ -59,7 +60,8 @@ def explain(status, error):
     return f"OpenAI {label} · {cause}" + (f" ({code})" if code else "")
 
 
-def payload(messages, model):
+def payload(messages, model, *, service_tier="default", effort="default"):
+    validate_processing(model, service_tier, effort)
     if not isinstance(messages, list) or not 1 <= len(messages) <= 4096:
         raise PluginError("Check the number of messages.")
     items = []
@@ -73,9 +75,12 @@ def payload(messages, model):
         items.append({"role": m["role"], "content": content})
     if items[-1]["role"] != "user":
         raise PluginError("Could not identify the last user prompt.")
-    body = encode({"model": model, "input": items, "store": False, "service_tier": "default",
-                   "instructions": INSTRUCTIONS, "max_output_tokens": 16384,
-                   "tools": TOOLS, "tool_choice": "auto", "max_tool_calls": 12})
+    params = {"model": model, "input": items, "store": False, "service_tier": service_tier,
+              "instructions": INSTRUCTIONS, "max_output_tokens": 16384,
+              "tools": TOOLS, "tool_choice": "auto", "max_tool_calls": 12}
+    if effort != "default":
+        params["reasoning"] = {"effort": effort}
+    body = encode(params)
     if len(body) + 64 * len(items) > 260000:
         raise PluginError("Conversation too large. Use @API in Codex /one followed by the current prompt.")
     return body
@@ -116,7 +121,7 @@ class Client:
             raise PluginError("Request timed out. No automatic retry.")
         conn = http.client.HTTPSConnection(HOST, timeout=timeout)
         try:
-            headers = {"Authorization": "Bearer " + self._key, "User-Agent": "APIinCodex/0.5.0"}
+            headers = {"Authorization": "Bearer " + self._key, "User-Agent": "APIinCodex/0.5.1"}
             if body is not None:
                 headers["Content-Type"] = "application/json"
             conn.request("POST" if body is not None else "GET", "/v1/" + path, body=body, headers=headers)

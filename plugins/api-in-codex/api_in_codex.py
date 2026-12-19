@@ -18,12 +18,13 @@ from artifacts import collect
 ID=re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
 TAG=re.compile(r"^\s*(?:\[[\@\$]?api[ _-]*in[ _-]*codex\]\((?:plugin|skill)://(?:api-in-codex|[^)\s]*/api-in-codex)(?:[@/#?:][^)\s]*)?\)|[@$]api[ _-]*in[ _-]*codex)(?=$|\s|[:,，])[\s:,，]*",re.I)
 COMMANDS = {"setup":"setup", "settings":"setup", "connect":"setup", "status":"status",
+            "connection status":"status", "check status":"status",
             "usage":"status", "help":"help", "on":"help", "off":"help"}
 # Keep older localized control words out of the paid prompt path after an upgrade.
 COMMANDS.update({"\uc124\uc815": "setup", "\uc5f0\uacb0": "setup",
                  "\uc0c1\ud0dc": "status", "\uc794\uc561": "status",
                  "\uc0ac\uc6a9\ub7c9": "status", "\ub3c4\uc6c0\ub9d0": "help"})
-HELP = "@API in Codex setup · @API in Codex status · @API in Codex <prompt> · @API in Codex /one <prompt>"
+HELP = "@API in Codex · setup | status | <prompt> | /one <prompt>"
 
 
 def classify(text):
@@ -144,14 +145,15 @@ def setup():
     try:
         code = child.wait(timeout=0.55)
     except subprocess.TimeoutExpired:
-        return "Windows settings opened. Save your project key there and then submit your question."
+        return "API · settings opened"
     if code:
         raise PluginError("Could not open settings. Check the installation.")
-    return "Settings closed."
+    return "API · settings closed"
 
 
 def ask(messages, rid, settings, workdir):
-    body = payload(messages, settings["model"])
+    tier = settings["service_tier"]
+    body = payload(messages, settings["model"], service_tier=tier, effort=settings["effort"])
     client = Client(L.begin(rid, settings["revision"]))
     try:
         response = client.response(body)
@@ -169,6 +171,11 @@ def ask(messages, rid, settings, workdir):
         report.update(collect(response, client, workdir))
     except Exception:
         report["warnings"] = ["The API responded but the output could not be processed. No automatic retry."]
+    actual = response.get("service_tier")
+    if actual == "priority":
+        actual = "fast"
+    if isinstance(actual, str) and actual in L.SPEEDS and actual != tier:
+        report["warnings"].append(f"Speed · {L.SPEEDS[tier]} requested · {L.SPEEDS[actual]} used")
     if status not in ("completed", "failed"):
         detail = response.get("incomplete_details") or {}
         reason = {"max_output_tokens": "Output token limit", "content_filter": "Content filter"}.get(
@@ -179,10 +186,13 @@ def ask(messages, rid, settings, workdir):
 
 def status(s):
     if not s["ready"]:
-        return {"answer": "Setup required. Use @API in Codex setup."}
-    scope = "Current prompt" if s["history"] == "single" else "Current conversation"
-    return {"answer": f"{s['model']} · {scope} · Explicit mentions only",
-            "summary": "Last request · " + s["summary"]}
+        return {"answer": "API · key required · @API in Codex setup"}
+    scope = "prompt" if s["history"] == "single" else "thread"
+    speed = L.SPEEDS[s["service_tier"]].lower()
+    out = {"answer": f"{s['model']} · speed={speed} · effort={s['effort']} · ctx={scope}"}
+    if s["summary"].startswith(("Input ", "Token usage")):
+        out["summary"] = "Last · " + s["summary"]
+    return out
 
 
 def current():
@@ -198,7 +208,10 @@ def current():
     if kind == "status" or (kind == "open" and s["ready"]):
         return status(s)
     if kind == "setup" or not s["ready"]:
-        return {"answer": setup(), "notice": "No prompt was sent."}
+        reply = {"answer": setup()}
+        if kind in ("ask", "one"):
+            reply["notice"] = "No prompt sent · save key first"
+        return reply
     messages = dialogue(rows) if kind == "ask" and s["history"] == "all" else []
     messages.append({"role":"user", "content":q})
     return ask(messages, thread + "/" + turn + "/" + (item or L.digest(text)), s, Path.cwd())
