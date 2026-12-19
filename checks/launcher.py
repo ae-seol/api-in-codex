@@ -1,0 +1,303 @@
+"""No live credentials, account changes or external connections."""
+import http.client
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"plugins/api-in-codex"))
+import api_in_codex as app
+import desktop as d
+import handoff as h
+import ledger as L
+import native as n
+import projects
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home=Path(tmp.name).resolve()
+        for mod,name,value in ((L,"HOME",self.home/"settings"),(d,"HOME",self.home/"original"),
+                               (n,"BASE",self.home/"official"),(n,"PROFILE",self.home/"official/codex"),
+                               (n,"UI",self.home/"official/display")):
+            p=patch.object(mod,name,value)
+            p.start()
+            self.addCleanup(p.stop)
+        n.prepare()
+        self.model={"slug":d.MODEL,"supported_in_api":True,"visibility":"list"}
+
+    def test_no_hook_or_prompt(self):
+        self.assertNotIn("hooks",json.loads((app.ROOT/".codex-plugin/plugin.json").read_bytes()))
+        self.assertFalse((app.ROOT/"hooks/hooks.json").exists())
+        with patch.object(d.Client,"desktop_response",side_effect=AssertionError("network")):
+            self.assertEqual(app.main("hook"),{})
+            self.assertNotIn("summary",app.main("current"))
+
+    def test_native_uses_private_data_dir(self):
+        with d.Server(("127.0.0.1",0),d.Handler) as server:
+            with patch.dict(os.environ,{"OPENAI_API_KEY":"fixture","CODEX_THREAD_ID":"fixture","OTHER_TOKEN":"fixture"}):
+                env=n.environment(server)
+            for k in ("OPENAI_API_KEY","CODEX_THREAD_ID","OTHER_TOKEN"):
+                self.assertNotIn(k,env)
+            self.assertEqual(env["CODEX_HOME"],str(n.PROFILE))
+            self.assertEqual(env["CODEX_ELECTRON_USER_DATA_PATH"],str(n.UI))
+            args=n.arguments("alias",Path(r"C:\a b"))
+            self.assertIn("--user-data-dir="+str(n.UI),args)
+            self.assertIn("path=",args[-1])
+            self.assertNotIn(env[d.TOKEN],str(args))
+            self.assertFalse(d.HOME.exists())
+
+    def test_restart_keeps_model_and_unrelated_options(self):
+        cfg=n.PROFILE/"config.toml"
+        with d.Server(("127.0.0.1",0),d.Handler) as server:
+            n.configure(n.PROFILE,server,[self.model])
+            self.assertNotIn(server.state["ticket"],cfg.read_text("utf8"))
+            before=cfg.read_text("utf8").replace('effort = "max"','effort = "high"')
+            cfg.write_text(before+'\n[ui]\nexample=true\n',encoding="utf8")
+        with d.Server(("127.0.0.1",0),d.Handler) as server:
+            n.configure(n.PROFILE,server,[self.model])
+            after=cfg.read_text("utf8")
+            self.assertIn('effort = "high"',after)
+            self.assertIn("example=true",after)
+            self.assertIn(":"+str(server.server_port)+"/v1",after)
+            self.assertFalse(d.HOME.exists())
+
+    def test_unmanaged_configuration_refused(self):
+        cfg=n.PROFILE/"config.toml"
+        cfg.write_text("model='test'",encoding="utf8")
+        with d.Server(("127.0.0.1",0),d.Handler) as server:
+            with self.assertRaises(L.PluginError):
+                n.configure(n.PROFILE,server,[self.model])
+        self.assertEqual(cfg.read_text("utf8"),"model='test'")
+
+    def test_catalog_visibility(self):
+        rows=[self.model,dict(self.model,slug="gpt-other"),dict(self.model,visibility="hide"),
+              dict(self.model,supported_in_api=False)]
+        with patch.object(d,"models",return_value=rows):
+            self.assertEqual([m["slug"] for m in n.model_catalog()],[d.MODEL,"gpt-other"])
+
+    def test_per_request_selection(self):
+        q=dict(model="gpt-test",input=[],stream=True,reasoning={"effort":"medium"},service_tier="fast")
+        p=d.inference_params(q,False,{"gpt-test"})
+        self.assertEqual(p["service_tier"],"priority")
+        self.assertEqual(p["reasoning"]["effort"],"medium")
+        self.assertFalse(p["store"])
+        with self.assertRaises(L.PluginError):
+            d.inference_params(q,False,{d.MODEL})
+
+    def test_gateway_auth(self):
+        server=d.Server(("127.0.0.1",0),d.Handler)
+        server.native_models={d.MODEL}
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        def send(path="/v1/responses",**headers):
+            c=http.client.HTTPConnection(d.LOOPBACK,server.server_port,timeout=4)
+            try:
+                c.request("POST",path,L.encode(dict(model=d.MODEL,input=[],stream=True)),headers)
+                r=c.getresponse()
+                return r.status,r.read()
+            finally:
+                c.close()
+        auth={"Authorization":"Bearer "+server.state["ticket"]}
+        seen=[]
+        def collect(self,compact,body,start,write):
+            seen.append(compact)
+            start("text/event-stream")
+            write(b"ok")
+        with patch.object(L,"begin",return_value="test"),patch.object(d.Client,"desktop_response",collect):
+            self.assertEqual(send()[0],403)
+            self.assertEqual(send(Origin="https://example.com",**auth)[0],403)
+            self.assertEqual(send(Cookie="anything",**auth)[0],403)
+            self.assertEqual(send("/v1/arbitrary",**auth)[0],403)
+            self.assertEqual(send(**auth),(200,b"ok"))
+            self.assertEqual(send("/v1/responses/compact",**auth)[0],200)
+            self.assertEqual(seen,[False,True])
+
+    def test_original_transcript_stays_intact(self):
+        p=d.HOME/"sessions/2026/12/20/demo.jsonl"
+        p.parent.mkdir(parents=True)
+        p.write_bytes(b"fixture")
+        h.copy_log(p,d.HOME,n.PROFILE)
+        target=n.PROFILE/p.relative_to(d.HOME)
+        self.assertEqual(target.read_bytes(),p.read_bytes())
+        self.assertFalse(p.samefile(target))
+        p.write_bytes(b"concurrent update")
+        with self.assertRaises(L.PluginError):
+            h.copy_log(p,d.HOME,n.PROFILE)
+        self.assertEqual(target.read_bytes(),b"fixture")
+
+    def test_no_unscoped_transfer(self):
+        with self.assertRaises(L.PluginError):
+            h.transfer(self.home,"API","../other")
+        with self.assertRaises(L.PluginError):
+            h.locate(d.HOME,dict(id="00000000-1111-2222-3333-444444444444",path=str(n.UI/"other.jsonl")))
+        with self.assertRaises(L.PluginError):
+            projects.check_chat(n.PROFILE,self.home,"Cloud","unknown")
+
+    def test_separate_new_chat_and_resume_links(self):
+        from urllib.parse import urlparse,parse_qs
+        tid="00000000-1111-2222-3333-444444444444"
+        new=n.arguments("alias",Path(r"C:\Work\test & sample"))
+        resume=n.arguments("alias",Path(r"C:\Work\test & sample"),tid)
+        self.assertEqual(new[1],resume[1])
+        self.assertEqual(urlparse(new[-1]).path,"/new")
+        self.assertEqual(parse_qs(urlparse(new[-1]).query)["path"],[r"C:\Work\test & sample"])
+        self.assertEqual(resume[-1],"codex://threads/"+tid)
+        with self.assertRaises(L.PluginError):
+            n.arguments("alias",self.home,"../arbitrary")
+
+    def test_existing_profile_is_reused(self):
+        import io,msvcrt
+        with patch.object(n,"installed_app",return_value="alias"),patch.object(L,"state",return_value={"ready":True}),\
+                patch.object(n,"activate") as activate, patch.object(n,"model_catalog") as catalog,\
+                patch.object(n,"send_result") as result:
+            with (n.BASE/"instance.lock").open("a+b") as lock:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+                for _ in range(2):
+                    with patch.object(sys,"stdin") as stdin:
+                        stdin.buffer=io.BytesIO(b'{"action":"open","profile":"API"}\n')
+                        n.run()
+            self.assertEqual(activate.call_count,2)
+            self.assertTrue(all(c.args[2] is None for c in activate.call_args_list))
+            self.assertEqual(result.call_count,2)
+            catalog.assert_not_called()
+
+    def test_auto_return_default_and_explicit_off(self):
+        tid="00000000-1111-2222-3333-444444444444"
+        data=dict(action="branch",profile="Codex",id=tid,project=str(self.home))
+        with patch.object(h,"transfer",return_value={"profile":"API","id":tid}),\
+                patch.object(app,"launch",return_value={"answer":"ok"}),patch.object(h,"watch") as watch,\
+                patch.object(L,"state",return_value={"ready":True}):
+            app.preferences(data)
+            watch.assert_called_once_with(self.home,tid)
+            watch.reset_mock()
+            marker=h.folder(self.home,"API")/(tid+".json")
+            marker.parent.mkdir(parents=True)
+            marker.write_bytes(L.encode({"auto":True,"turn":"fake"}))
+            app.preferences(dict(data,auto=False))
+            self.assertFalse(json.loads(marker.read_bytes())["auto"])
+            app.preferences(dict(data,action="open"))
+            app.preferences(dict(data,action="run"))
+            watch.assert_not_called()
+
+    def test_windows_wsl_and_unc(self):
+        self.assertEqual(projects.path_type(r"C:\work"),"Local")
+        self.assertEqual(projects.path_type(r"\\?\C:\work"),"Local")
+        self.assertEqual(projects.path_type(r"\\wsl.localhost\Ubuntu\home\app"),"WSL")
+        self.assertEqual(projects.norm(r"\\wsl.localhost\Ubuntu\home\app"),
+                         projects.norm(r"\\wsl$\Ubuntu\home\app"))
+        with patch.object(Path,"is_dir",side_effect=AssertionError("unexpected file access")),\
+                patch.object(projects,"wsl_distros",return_value=["Ubuntu"]):
+            for path in (r"\\server\share",r"\\?\UNC\server\share",r"\\wsl$\unknown\work",
+                         r"\\.\pipe\name",r"ssh://host/folder","/linux/path","D:name","file://server/share"):
+                self.assertIsNone(projects.local_root(path))
+
+    def test_project_rows_and_paired_device_only(self):
+        d.HOME.mkdir()
+        data={"remote-projects":[
+            dict(hostId="remote-control:abc",remotePath=r"C:\work",label="Device project"),
+            dict(hostId="remote-ssh-discovered:other",remotePath="/private",label="Ignore"),
+            dict(hostId="remote-control:def",remotePath="invalid\npath",label="Reject")],
+            "auth":"test-value-that-must-not-leave-the-file"}
+        (d.HOME/".codex-global-state.json").write_bytes(L.encode(data))
+        folders=[dict(name="Example",roots=[dict(path=r"C:\work")])]
+        with patch.object(projects,"saved_projects",return_value=folders),\
+                patch.object(projects,"wsl_distros",return_value=["Ubuntu"]):
+            rows=projects.choices(n.PROFILE)
+        self.assertEqual([r["kind"] for r in rows],["Local","WSL","Remote"])
+        self.assertNotIn("remote-control:abc",str(rows))
+        self.assertNotIn("test-value",str(rows))
+        with patch.object(n,"installed_app",return_value="alias"),patch.object(n.subprocess,"Popen") as start,\
+                patch.dict(os.environ,{"API_IN_CODEX_WINDOW_TOKEN":"secret","OPENAI_API_KEY":"secret"}),\
+                patch.object(L,"state",side_effect=AssertionError("unexpected key lookup")),\
+                patch.object(app,"launch",side_effect=AssertionError("unexpected local launch")):
+            app.preferences({"action":"devices","ref":rows[2]["ref"]})
+            self.assertEqual(start.call_args.args[0],["alias","codex://settings/connections/devices"])
+            self.assertNotIn(d.TOKEN,start.call_args.kwargs["env"])
+            self.assertNotIn("OPENAI_API_KEY",start.call_args.kwargs["env"])
+            with self.assertRaises(L.PluginError):
+                app.preferences({"action":"devices","ref":"stale"})
+            self.assertEqual(start.call_count,1)
+
+    def test_project_rpc_error_is_not_silenced(self):
+        import io
+        with patch("subprocess.Popen") as p:
+            client=projects.ProjectClient(self.home)
+            client.process=p.return_value
+            client.process.stdout=io.StringIO('{"id":1,"error":{"message":"private"}}\n')
+            with self.assertRaisesRegex(L.PluginError,"project/list"):
+                client.call("project/list",{})
+            with self.assertRaises(L.PluginError):
+                client.call("turn/start",{})
+
+    def test_folder_membership_and_separate_roots(self):
+        def record(pid,path):
+            return dict(id=pid,roots=[{"path":path}])
+        groups=[record("drive","C:\\"),record("top",r"C:\work"),record("child",r"C:\work\repo")]
+        scope=projects.Scope(r"C:\work",groups,{
+            "thread-project-assignments":{"old":dict(projectKind="local",projectId="old-project"),
+                                          "other":dict(projectKind="remote")},
+            "app-server-project-id-by-legacy-project-id-by-host":{"local:pc":{"old-project":"top"}},
+            "thread-project-membership-host-ids":{"remote":"remote-control:abc"},
+            "projectless-thread-ids":["free"]})
+        match=lambda path,tid="a",pid=None:scope.match(dict(cwd=path,id=tid,projectId=pid))
+        self.assertEqual(match(r"\\?\C:\WORK"),"folder")
+        self.assertEqual(match("C:/Work/lib"),"subfolder")
+        self.assertEqual(match(r"C:\work\lib","free"),"unassigned")
+        self.assertEqual(match(r"C:\linked-worktree","old"),"project")
+        self.assertIsNone(match(r"C:\work\repo\test"))
+        self.assertIsNone(match(r"C:\workbench"))
+        self.assertIsNone(match(r"C:\work","remote"))
+        self.assertIsNone(match(r"C:\work","other"))
+        self.assertIsNone(match(r"C:\work","a","child"))
+        drive=projects.Scope("C:\\",groups,{})
+        self.assertEqual(drive.match(dict(id="a",cwd=r"C:\temp\test")),"drive")
+        self.assertIsNone(drive.match(dict(id="b",cwd=r"C:\work\repo")))
+
+    def test_wsl_keeps_linux_case(self):
+        scope=projects.Scope(r"\\wsl$\Ubuntu\home\proj",[],{})
+        self.assertEqual(scope.match(dict(id="a",cwd=r"\\wsl.localhost\ubuntu\home\proj\src")),"subfolder")
+        self.assertIsNone(scope.match(dict(id="b",cwd=r"\\wsl.localhost\ubuntu\home\Proj")))
+
+    def test_scan_only_when_requested_preserves_indexed_rows(self):
+        tid=lambda i:"00000000-1111-2222-3333-44444444444"+str(i)
+        def row(i):
+            return dict(id=tid(i),cwd=r"C:\workspace\src",preview="synthetic")
+        def reply(method="project/list",**options):
+            if method=="project/list":return []
+            if options.get("archived"):return [row(4)]
+            if options.get("modelProviders")==[]:return [row(1),row(2),row(3)]
+            if options["useStateDbOnly"]:return [row(1)]
+            return [row(2)]
+        with patch.object(projects,"ProjectClient") as client:
+            mock=client.return_value.__enter__.return_value
+            mock.list.side_effect=reply
+            normal=projects.index(self.home,r"C:\workspace","Codex")
+            self.assertEqual(len(normal),1)
+            self.assertEqual(mock.list.call_count,2)
+            stats={}
+            extra=projects.index(self.home,r"C:\workspace","Codex",diagnostics=stats)
+            self.assertEqual({v["id"] for v in extra},{tid(1),tid(2)})
+            self.assertEqual(stats,dict(extra=1,archived=1,other=1))
+
+    def test_partial_failure_keeps_other_profile_visible(self):
+        def query(home,*args,**kwargs):
+            if home==n.PROFILE:raise L.PluginError("unavailable")
+            return [{"id":"demo","ts":0}]
+        warnings=[]
+        with patch.object(projects,"index",side_effect=query):
+            rows=projects.chats(n.PROFILE,self.home,warnings=warnings)
+        self.assertEqual(rows,[{"id":"demo","ts":0}])
+        self.assertEqual(warnings,["API history unavailable. Refresh to try again."])
+
+
+if __name__=="__main__":
+    unittest.main()

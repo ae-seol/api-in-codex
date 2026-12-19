@@ -1,5 +1,5 @@
 interface:
   display_name: "API in Codex"
-  short_description: "Get API answers, images and files in Codex"
+  short_description: "Choose a project, start a new chat or continue a chat"
 policy:
   allow_implicit_invocation: false

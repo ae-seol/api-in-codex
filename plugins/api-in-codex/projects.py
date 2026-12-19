@@ -1,0 +1,387 @@
+"""Link existing local project folders through Codex project APIs, without copying chats or auth."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import threading
+import concurrent.futures
+from datetime import datetime
+
+import desktop as d
+import ledger as L
+import platform_support as host
+
+
+class ProjectClient:
+    def __init__(self,home):
+        self.home=home
+        self.seq=0
+
+    def __enter__(self):
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith(("CODEX_","OPENAI_","API_IN_CODEX","CHATGPT_"))
+             and not any(s in k.upper() for s in ("API_KEY","TOKEN","PASSWORD","SECRET"))}
+        env.update(CODEX_HOME=str(self.home), CODEX_SQLITE_HOME=str(self.home), CODEX_DISABLE_AUTO_UPDATE="1")
+        self.process=subprocess.Popen([str(d.codex_executable()),"app-server","--listen","stdio://"],
+            cwd=self.home,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            encoding="utf8",creationflags=host.NO_WINDOW)
+        self.timer=threading.Timer(100,self.process.kill)
+        self.timer.start()
+        try:
+            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.11.1"),
+                                        capabilities=dict(experimentalApi=True)))
+            self.call("initialized",{},False)
+            return self
+        except Exception:
+            self.__exit__()
+            raise
+
+    def __exit__(self,*args):
+        self.timer.cancel()
+        try:
+            self.process.stdin.close()
+            self.process.wait(2)
+        except (subprocess.TimeoutExpired,OSError):
+            self.process.kill()
+        self.process.stdout.close()
+
+    def call(self,method,params,reply=True):
+        if method not in ("initialize","initialized","project/list","project/import","thread/list",
+                          "thread/read","thread/turns/list","thread/fork","thread/name/set"):
+            raise L.PluginError("Unexpected project operation.")
+        if method=="project/import" and self.home.resolve()==d.HOME:
+            raise L.PluginError("Cannot edit the original profile.")
+        self.seq+=1
+        request=dict(jsonrpc="2.0",method=method,params=params)
+        if reply:
+            request["id"]=self.seq
+        self.process.stdin.write(json.dumps(request)+"\n")
+        self.process.stdin.flush()
+        if reply:
+            for line in self.process.stdout:
+                row=json.loads(line)
+                if row.get("id")==self.seq and "method" not in row:
+                    if "result" in row:
+                        return row["result"]
+                    break
+            raise L.PluginError("Codex did not accept "+method+". Check the conversation and retry.")
+
+    def list(self,method="project/list",**options):
+        cursor=None
+        while True:
+            part=self.call(method,dict(cursor=cursor,limit=100,**options))
+            yield from part["data"]
+            cursor=part.get("nextCursor")
+            if not cursor:
+                break
+
+
+WSL=re.compile(r"^\\\\(?:wsl\.localhost|wsl\$)\\([^\\/:]+)(?:\\.*)?$",re.I)
+
+
+def wsl_distros():
+    """List installed distributions without starting one."""
+    try:
+        exe=Path(os.environ["SystemRoot"])/"System32/wsl.exe"
+        if not exe.is_file():
+            return []
+        p=subprocess.run([str(exe),"--list","--quiet"],stdin=subprocess.DEVNULL,
+                         capture_output=True,timeout=5,creationflags=host.NO_WINDOW)
+        if p.returncode:
+            return []
+        raw=p.stdout.decode("utf-16le" if b"\0" in p.stdout else "utf8",errors="replace")
+        return [v for line in raw.lstrip("\ufeff").splitlines()
+                if re.fullmatch(r"[\w.-]{1,96}",v:=line.strip()) and v not in (".","..")]
+    except (OSError,subprocess.TimeoutExpired):
+        return []
+
+
+def path_type(value):
+    if not isinstance(value,str) or any(ord(c)<32 for c in value):
+        return None
+    clean=value.removeprefix("\\\\?\\").replace("/","\\")
+    if re.match(r"^[A-Za-z]:\\",clean) and ":" not in clean[2:]:
+        return "Local"
+    if WSL.fullmatch(clean):
+        return "WSL"
+    return None
+
+
+def local_root(value):
+    kind=path_type(value)
+    if not kind:
+        return None
+    clean=value.removeprefix("\\\\?\\").replace("/","\\")
+    if kind=="WSL" and WSL.fullmatch(clean)[1].casefold() not in {v.casefold() for v in wsl_distros()}:
+        return None
+    root=Path(clean)
+    if not root.is_dir():
+        return None
+    resolved=str(root.resolve())
+    return resolved if path_type(resolved) in ("Local","WSL") else None
+
+
+def remote_projects(home):
+    """Only use local display metadata for paired devices. Never connect to a host here."""
+    meta=home/".codex-global-state.json"
+    if not meta.is_file() or meta.is_symlink():
+        return []
+    try:
+        data=json.loads(meta.read_bytes())
+        rows=data.get("remote-projects",[]) if isinstance(data,dict) else []
+    except (OSError,ValueError):
+        return []
+    result=[]
+    for row in rows if isinstance(rows,list) else []:
+        if not isinstance(row,dict):
+            continue
+        device,path,label=row.get("hostId"),row.get("remotePath"),row.get("label")
+        if not (isinstance(device,str) and device.startswith("remote-control:") and
+                isinstance(path,str) and 0<len(path)<2048 and not L.SECRET.search(path)):
+            continue
+        name=label.strip() if isinstance(label,str) and label.strip() else "Remote project"
+        if L.SECRET.search(name) or any(ord(c)<32 for c in path+name):
+            continue
+        # This is an opaque picker reference, never a local path or a connection parameter.
+        result.append(dict(kind="Remote",name=name[:100],path=path,
+                           ref=L.digest(device+"\n"+path)))
+    return result
+
+
+def saved_projects(home):
+    if not home.is_dir():
+        return []
+    try:
+        with ProjectClient(home) as app:
+            return list(app.list())
+    except (OSError,L.PluginError,ValueError):
+        return []
+
+
+def choices(profile):
+    """Match projects by normalized root, keeping remote device entries in a separate namespace."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        lists=[pool.submit(saved_projects,home) for home in (d.HOME,profile)]
+        wsl=pool.submit(wsl_distros)
+        seen=set()
+        result=[]
+        for batch in lists:
+            for project in batch.result():
+                for root in project.get("roots",[]):
+                    path=root.get("path")
+                    kind=path_type(path)
+                    if not kind or norm(path) in seen:
+                        continue
+                    seen.add(norm(path))
+                    result.append(dict(kind=kind,path=path.removeprefix("\\\\?\\"),
+                                       name=project.get("name") or Path(path).name))
+        for distro in wsl.result():
+            path="\\\\wsl.localhost\\"+distro+"\\"
+            if norm(path) not in seen:
+                result.append(dict(kind="WSL",name=distro,path=path))
+        result.extend(remote_projects(d.HOME))
+        return result
+
+
+def link(profile):
+    if profile.resolve()==d.HOME or profile.resolve()!=profile:
+        raise L.PluginError("Project profile is not isolated.")
+    with ProjectClient(d.HOME) as original:
+        source=list(original.list())
+    with ProjectClient(profile) as target:
+        existing={os.path.normcase(p) for r in target.list() for entry in r["roots"]
+                  if path_type(entry["path"])=="Local" and (p:=local_root(entry["path"]))}
+        added=0
+        for record in source:
+            paths=[local_root(v["path"]) if path_type(v["path"])=="Local" else None for v in record["roots"]]
+            if not paths or not all(paths) or any(os.path.normcase(p) in existing for p in paths):
+                continue
+            target.call("project/import",dict(idempotencyKey="api-project-"+L.digest(record["id"]),
+                                               roots=[dict(path=p) for p in paths],name=record["name"],threads=[]))
+            existing.update(os.path.normcase(p) for p in paths)
+            added+=1
+        return {"source":len(source),"linked":added,"available":len(list(target.list()))}
+
+
+def norm(value):
+    path=os.path.normpath(str(value).removeprefix("\\\\?\\"))
+    match=WSL.fullmatch(path)
+    if match:
+        # The distribution name is a Windows share. Linux filenames can be case-sensitive.
+        return "\\\\wsl.localhost\\"+match[1].casefold()+path[match.end(1):].rstrip("\\")
+    return os.path.normcase(path)
+
+
+def _inside(child,parent):
+    return child==parent or child.startswith(parent.rstrip(os.sep)+os.sep)
+
+
+def _local_metadata(home):
+    path=home/".codex-global-state.json"
+    try:
+        if path.is_file() and not path.is_symlink():
+            data=json.loads(path.read_bytes())
+            if isinstance(data,dict):
+                return data
+    except (OSError,ValueError):
+        pass
+    return {}
+
+
+class Scope:
+    """Resolve explicit project membership before using component-boundary path matches."""
+    def __init__(self,project,groups,meta):
+        self.path=norm(project)
+        self.roots={}
+        self.folders={}
+        for group in groups:
+            for entry in group["roots"]:
+                if path_type(entry.get("path")):
+                    path=norm(entry["path"])
+                    self.roots[path]=group["id"]
+                    self.folders.setdefault(group["id"],set()).add(path)
+        self.selected=self.roots.get(self.path)
+        def mapping(name):
+            value=meta.get(name)
+            return value if isinstance(value,dict) else {}
+        self.assign=mapping("thread-project-assignments")
+        self.hosts=mapping("thread-project-membership-host-ids")
+        detached=meta.get("projectless-thread-ids")
+        self.detached={x for x in detached if isinstance(x,str)} if isinstance(detached,list) else set()
+        self.legacy={}
+        for host_id,table in mapping("app-server-project-id-by-legacy-project-id-by-host").items():
+            if host_id.startswith("local:") and isinstance(table,dict):
+                self.legacy.update({k:v for k,v in table.items() if isinstance(v,str)})
+        for legacy,entry in mapping("local-projects").items():
+            if not isinstance(entry,dict):
+                continue
+            for p in entry.get("rootPaths") or []:
+                if path_type(p) and norm(p) in self.roots:
+                    self.legacy.setdefault(legacy,self.roots[norm(p)])
+        self.sorted_roots=sorted(self.roots,key=len,reverse=True)
+
+    def match(self,row):
+        tid=row.get("id","")
+        assignment=self.assign.get(tid) or {}
+        if not isinstance(assignment,dict):
+            assignment={}
+        if (str(self.hosts.get(tid,"")).startswith("remote-")
+                or str(assignment.get("hostId","")).startswith("remote-")
+                or assignment.get("projectKind")=="remote"):
+            return None
+        cwd=row.get("cwd") or ""
+        if not path_type(cwd):
+            return None
+        current=norm(cwd)
+        assigned=row.get("projectId")
+        if not assigned and assignment.get("projectKind")=="local":
+            old=assignment.get("projectId")
+            if isinstance(old,str):
+                assigned=self.legacy.get(old,old)
+        if assigned and self.selected and assigned in self.folders and assigned!=self.selected:
+            return None
+        exact=current==self.path
+        # A more specific saved root owns its own subtree. Drive-wide matches need opt-in.
+        base=next((r for r in self.sorted_roots if _inside(current,r)),None)
+        nested=not exact and _inside(current,self.path) and (not base or _inside(self.path,base))
+        if tid in self.detached and not assigned:
+            return "unassigned" if exact or nested else None
+        if exact:
+            return "folder"
+        if nested:
+            return "subfolder" if os.path.splitdrive(self.path)[1].strip(os.sep) else "drive"
+        if self.selected and assigned==self.selected:
+            return "project"
+        return None
+
+
+SOURCES=["vscode","cli","appServer","exec"]
+
+
+def index(home,project,label,*,rescan=False,unassigned=False,diagnostics=None):
+    """Ordinary refresh is index-only. A requested rescan asks Codex to repair metadata."""
+    if not home.is_dir():
+        return []
+    result=[]
+    with ProjectClient(home) as app:
+        scope=Scope(project,app.list(),_local_metadata(home))
+        def listing(fast, archived=False, **options):
+            return {t["id"]:t for t in app.list("thread/list",archived=archived,
+                    useStateDbOnly=fast,sourceKinds=SOURCES,**options) if L.THREAD.fullmatch(t.get("id") or "")}
+        rows=listing(True)
+        if rescan or diagnostics is not None:
+            scanned=listing(False)
+            if diagnostics is not None:
+                diagnostics["extra"]=sum(bool(scope.match(t)) for k,t in scanned.items() if k not in rows)
+                diagnostics["archived"]=sum(bool(scope.match(t)) for t in listing(True,True).values())
+                diagnostics["other"]=sum(bool(scope.match(t)) for k,t in listing(True,modelProviders=[]).items()
+                                         if k not in rows and k not in scanned)
+            rows.update(scanned)
+        # A new paginated fork may be absent from the normal list until the first new turn.
+        import handoff
+        for row in handoff.unlisted(app,project,label,set(rows)):
+            rows[row["id"]]=row
+        for row in rows.values():
+            match=scope.match(row)
+            if not match or (match in ("unassigned","drive") and not unassigned):
+                continue
+            tid=row.get("id","")
+            if not L.THREAD.fullmatch(tid):
+                continue
+            name=" ".join((row.get("name") or row.get("preview") or "Continued chat").split())
+            name="Private chat" if L.SECRET.search(name) else name[:110]
+            ts=row.get("recencyAt") or row.get("updatedAt") or row.get("createdAt") or 0
+            result.append({"profile":label,"id":tid,"name":name,"ts":ts,"match":match,
+                           "folder":row["cwd"].removeprefix("\\\\?\\"),
+                           "date":datetime.fromtimestamp(ts).strftime("%b %d · %H:%M")})
+    return result
+
+
+def chats(profile,project,*,rescan=False,unassigned=False,warnings=None):
+    if profile.resolve()==d.HOME:
+        raise L.PluginError("Profiles must be separate.")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        a=pool.submit(index,d.HOME,project,"Codex",rescan=rescan,unassigned=unassigned)
+        b=pool.submit(index,profile,project,"API",rescan=rescan,unassigned=unassigned)
+        results=[]
+        for name,batch in (("Codex",a),("API",b)):
+            try:
+                results.extend(batch.result())
+            except (L.PluginError,OSError,ValueError,KeyError):
+                if warnings is None:
+                    raise
+                warnings.append(name+" history unavailable. Refresh to try again.")
+        return sorted(results,key=lambda item:item["ts"],reverse=True)
+
+
+def diagnose(profile,project):
+    """Count profile and folder differences on the executing PC without exposing chat contents."""
+    lines=[]
+    for home,label in [(d.HOME,"Codex"),(profile,"API")]:
+        if not home.is_dir():
+            lines.append(label+" · profile not initialized")
+            continue
+        stats={}
+        rows=index(home,project,label,unassigned=True,diagnostics=stats)
+        detached=sum(t["match"]=="unassigned" for t in rows)
+        nested=sum(t["match"]=="subfolder" for t in rows)
+        drive=sum(t["match"]=="drive" for t in rows)
+        count=len(rows)-detached-drive
+        lines.append(f"{label} · {count} {'chat' if count==1 else 'chats'} · {nested} in subfolders · "
+                     f"{detached} unassigned · {drive} drive-level matches · "
+                     f"{stats['archived']} archived · {stats['other']} from other providers · "
+                     f"{stats['extra']} found by scan")
+    return {"answer":"\n".join(lines),"notice":"This PC and project only. No remote connection or model call."}
+
+
+def check_chat(profile,project,label,tid):
+    if label not in ("API","Codex") or not L.THREAD.fullmatch(tid):
+        raise L.PluginError("Select a chat from this project.")
+    home=profile if label=="API" else d.HOME
+    for rescan in (False,True):
+        for row in index(home,project,label,rescan=rescan,unassigned=True):
+            if row["id"]==tid:
+                return row
+    raise L.PluginError("This chat moved. Refresh the list.")

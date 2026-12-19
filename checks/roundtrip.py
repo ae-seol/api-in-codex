@@ -1,0 +1,80 @@
+"""Windows integration check. Temporary Codex profiles and a local fixture server only."""
+from pathlib import Path
+import json,sys,os,shutil,uuid,threading,http.server,subprocess,hashlib
+import tempfile
+temp=tempfile.TemporaryDirectory(prefix="api-handoff-",ignore_cleanup_errors=True)
+base=Path(temp.name).resolve()
+src=Path(__file__).resolve().parents[1]/"plugins/api-in-codex"
+sys.path.insert(0,str(src))
+import handoff as h, desktop as d,native as n,projects,ledger as L
+lab=base/("roundtrip-"+uuid.uuid4().hex[:9])
+lab.mkdir()
+project=lab/"project"
+wd=project/"src";wd.mkdir(parents=True)
+d.HOME=lab/"regular";d.HOME.mkdir()
+n.BASE=lab/"official"; n.PROFILE=n.BASE/"codex";n.UI=n.BASE/"ui";n.prepare()
+class Driver(http.server.BaseHTTPRequestHandler):
+ def log_message(self,*a):pass
+ def do_POST(self):
+    params=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+    labels=[t["text"] for m in params["input"] if m.get("role")=="user" for t in m.get("content",[]) if t.get("type")=="input_text" and t["text"].startswith("Test ")]
+    print("local fixture model input",labels,flush=True)
+    self.send_response(200); self.send_header("Content-Type","text/event-stream");self.end_headers()
+    def emit(event,**v):
+        self.wfile.write(("event: "+event+"\ndata: "+json.dumps(dict(type=event,**v))+"\n\n").encode());self.wfile.flush()
+    emit("response.created",response=dict(id="resp_1",object="response"))
+    emit("response.output_item.done",item=dict(type="message",role="assistant",id="msg_"+str(len(labels)),phase="final_answer",content=[dict(type="output_text",text="Reply "+str(len(labels)))]))
+    emit("response.completed",response=dict(id="resp_1",status="completed",output=[]))
+server=http.server.ThreadingHTTPServer(("127.0.0.1",0),Driver)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+for profile,provider in [(d.HOME,"local_test"),(n.PROFILE,n.PROVIDER)]:
+ (profile/"config.toml").write_text(f'model="gpt-6-astra"\nmodel_provider="{provider}"\n[model_providers.{provider}]\nname="Detached fixture"\nbase_url="http://127.0.0.1:{server.server_port}/v1"\nwire_api="responses"\nrequest_max_retries=0\nstream_max_retries=0\n',encoding="utf8")
+with (n.PROFILE/"config.toml").open("a") as f: f.write('env_key="API_IN_CODEX_WINDOW_TOKEN"\n')
+def run(home,prompt,sid=None):
+    env={k:v for k,v in os.environ.items() if not k.startswith(("CODEX_","OPENAI_","API_IN_CODEX")) and "TOKEN" not in k and "SECRET" not in k and "API_KEY" not in k}
+    env.update(CODEX_HOME=str(home),CODEX_SQLITE_HOME=str(home),LOCALAPPDATA=str(home),CODEX_DISABLE_AUTO_UPDATE="1")
+    env["API_IN_CODEX_WINDOW_TOKEN"]="offline-fixture"
+    args=[str(d.codex_executable()),"exec","--skip-git-repo-check","-s","read-only","--json"]
+    if sid:args+=["resume",sid]
+    p=subprocess.run(args+["-"],cwd=wd,env=env,capture_output=True,input=prompt.encode(),timeout=48)
+    if p.returncode: raise ValueError(p.stderr.decode("utf8","replace")[-300:],p.stdout.decode("utf8","replace")[-530:])
+    tid=json.loads(p.stdout.splitlines()[0])["thread_id"]
+    return tid
+def count(home,tid):
+    with h.Client(home) as a:return len(a.call("thread/turns/list",dict(threadId=tid,limit=50,itemsView="notLoaded"))["data"])
+def sha(home,tid):
+    file=next(home.rglob("rollout-*-"+tid+".jsonl"))
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+try:
+ print("test",lab)
+ sid=run(d.HOME,"Test one")
+ assert run(d.HOME,"Test two",sid)==sid
+ old=sha(d.HOME,sid)
+ print("original turns",count(d.HOME,sid))
+ assert any(r["id"]==sid and r["match"]=="subfolder" for r in projects.chats(n.PROFILE,project))
+ api=h.transfer(project,"Codex",sid)
+ aid=api['id']
+ print("API inherited",count(n.PROFILE,aid), "list",len(projects.chats(n.PROFILE,project)))
+ with h.Client(n.PROFILE) as c:
+    assert projects.norm(c.call("thread/read",dict(threadId=aid,includeTurns=False))["thread"]["cwd"])==projects.norm(wd)
+ assert any(t["id"]==aid for t in projects.chats(n.PROFILE,project))
+ assert count(n.PROFILE,aid)==2
+ assert h.transfer(project,"Codex",sid)["id"]==aid
+ marker=h.folder(project,"API")/(aid+".json")
+ n.atomic_write(marker,L.encode(dict(json.loads(marker.read_bytes()),auto=True)))
+ print("early close",h.transfer(project,"API",aid,automatic=True))
+ assert run(n.PROFILE,"Test API third",aid)==aid
+ print("after API",count(n.PROFILE,aid))
+ assert sha(d.HOME,sid)==old
+ assert run(d.HOME,"Test local alternative",sid)==sid
+ old=sha(d.HOME,sid)
+ back=h.transfer(project,"API",aid,automatic=True)
+ bid=back['id']
+ print("regular inherited",count(d.HOME,bid),"list",[(r["profile"],r["id"][-4:]) for r in projects.chats(n.PROFILE,project)])
+ assert count(d.HOME,bid)==3
+ assert run(d.HOME,"Test returned fourth",bid)==bid
+ assert count(d.HOME,bid)==4 and count(n.PROFILE,aid)==3
+ assert sha(d.HOME,sid)==old
+ assert h.transfer(project,"API",aid,automatic=True)['id']==bid
+ print("ROUNDTRIP OK",flush=True)
+finally:server.shutdown()

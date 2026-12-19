@@ -12,7 +12,7 @@ internal static class Host {
 
     internal static string InstallRuntime() {
         if (!Environment.Is64BitOperatingSystem)
-            throw new Exception("Install a supported Windows Python (3.10+) before running Install.cmd.");
+            throw new Exception("Install a supported Windows Python (3.11+) before running Install.cmd.");
         var target=Launcher.RuntimeDirectory;
         if (Directory.Exists(target)) {
             string installed=Launcher.Check(target);
@@ -51,14 +51,16 @@ internal static class Host {
             string action=args[0];
             bool setup=action=="install" || action=="install-quiet";
             bool maintenance=setup || action=="verify" || action=="remove";
-            if(!maintenance && action!="current" && action!="preview" && action!="update" && action!="setup" && action!="status")
+            if(!maintenance && action!="run" && action!="chats" && action!="diagnose" && action!="update" && action!="setup"
+                && action!="status" && action!="window" && action!="hook")
                 throw new Exception("Unsupported command.");
+            if(action=="hook") {Console.WriteLine("{}");return 0;}
             string root=AppDomain.CurrentDomain.BaseDirectory;
             string script=maintenance?Path.GetFullPath(Path.Combine(root,@"..\..\install.py")):Path.Combine(root,"api_in_codex.py");
             if(!File.Exists(script)) throw new Exception("Missing "+Path.GetFileName(script)+". Extract the complete package.");
             string py=Launcher.Python();
             if(py==null && setup) py=InstallRuntime();
-            if(py==null)throw new Exception("Python 3.10+ unavailable. Run Install.cmd.");
+            if(py==null)throw new Exception("Python 3.11+ unavailable. Run Install.cmd.");
             var info=new ProcessStartInfo {
                 FileName=Path.Combine(Path.GetDirectoryName(py),"python.exe"),
                 Arguments="-I -B -X utf8 \""+script+"\" "+(action=="setup"?"connect":action),

@@ -9,7 +9,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("API in Codex")]
 [assembly: AssemblyDescription("API in Codex for Windows")]
 [assembly: AssemblyProduct("API in Codex")]
-[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyVersion("0.11.1.0")]
 
 internal static class Launcher {
     internal static string Check(string folder) {
@@ -22,13 +22,13 @@ internal static class Launcher {
             string console = Path.Combine(folder, "python.exe");
             if (!File.Exists(windowed) || !File.Exists(console)) return null;
             FileVersionInfo version = FileVersionInfo.GetVersionInfo(windowed);
-            if (!(version.ProductMajorPart == 3 && version.ProductMinorPart >= 10) &&
-                !(version.FileMajorPart == 3 && version.FileMinorPart >= 10)) return null;
+            if (!(version.ProductMajorPart == 3 && version.ProductMinorPart >= 11) &&
+                !(version.FileMajorPart == 3 && version.FileMinorPart >= 11)) return null;
             // Some Windows Store registry entries name a read-only package
             // executable that cannot be launched directly. Try the next one.
             var probe = new ProcessStartInfo {
                 FileName=console, WorkingDirectory=folder,
-                Arguments="-I -B -X utf8 -c \"import sys,sqlite3,ctypes,http.client,ssl;sys.exit(int(sys.version_info < (3,10)))\"",
+                Arguments="-I -B -X utf8 -c \"import sys,sqlite3,ctypes,http.client,ssl;sys.exit(int(sys.version_info < (3,11)))\"",
                 UseShellExecute=false, CreateNoWindow=true
             };
             using (var child=Process.Start(probe)) {

@@ -1,21 +1,20 @@
 {
   "name": "api-in-codex",
-  "version": "0.7.0",
-  "description": "Use the OpenAI API in your Codex chat.",
+  "version": "0.11.1",
+  "description": "Launch a separate official Windows desktop profile with your project API key.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",
   "interface": {
     "displayName": "API in Codex",
-    "shortDescription": "Use the OpenAI API in your Codex chat.",
-    "longDescription": "Ask a question or generate files with @API in Codex. View results and token counts in the same chat.",
+    "shortDescription": "Open an API desktop",
+    "longDescription": "Start a separate API desktop, resume a conversation, or fork it to another profile. Diagnose missing local chats and prepare setup instructions for a connected Windows device.",
     "category": "Developer Tools",
     "composerIcon": "./assets/app.svg",
     "logo": "./assets/app.svg",
     "defaultPrompt": [
-      "setup",
-      "status",
-      "update",
-      "Create a sample sales workbook with a chart."
+      "settings",
+      "run",
+      "chats"
     ]
   }
 }
