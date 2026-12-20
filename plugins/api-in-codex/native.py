@@ -55,14 +55,14 @@ def model_catalog():
             catalog=d.models(bundled)
     rows=[r for r in catalog if r.get("visibility")=="list" and r.get("supported_in_api") is True
           and re.fullmatch(r"gpt-[a-z0-9.-]+",r.get("slug",""))
-          and not r["slug"].endswith(("-api-fast","-api-ultrafast"))]
+          and not r["slug"].endswith(("-api-fast","-api-ultrafast","-api-memoryless"))]
     if not rows or d.MODEL not in {m["slug"] for m in rows}:
         raise L.PluginError("Astra 6.3 is missing from the model catalog. Update the Codex app and CLI.")
     return rows
 
 
 def picker(rows):
-    """Explicit speed choices for custom-provider windows without a speed button."""
+    """Add explicit speed choices and one standalone Memoryless entry per model."""
     entries=[]
     routes={}
     slugs={row["slug"] for row in rows}
@@ -77,22 +77,25 @@ def picker(rows):
             speeds.append(("Fast","priority"))
         if "ultrafast" in advertised and model in {"gpt-6.2-sol","gpt-6.2-astra","gpt-6-astra","gpt-6.1-sol"}:
             speeds.append(("Ultrafast","ultrafast"))
-        for speed,tier in speeds:
-            choice=model if tier=="default" else model+"-api-"+speed.lower()
+        for mode,tier in [*speeds,("Memoryless","default")]:
+            memoryless=mode=="Memoryless"
+            choice=model if mode=="Standard" else model+"-api-"+mode.lower()
             if choice!=model and choice in slugs:
-                raise L.PluginError("Duplicate speed entry in the Codex catalog.")
+                raise L.PluginError("Duplicate picker entry in the Codex catalog.")
             # Keep all capabilities and effort levels. Avoid a second, conflicting
             # speed toggle when an app version also shows the native control.
             item=dict(row,slug=choice,priority=len(entries)+1,additional_speed_tiers=[],service_tiers=[])
             item.pop("default_service_tier",None)
-            if len(speeds)>1:
+            if len(speeds)>1 or memoryless:
                 label=(row.get("display_name") or model).replace("-Astra"," Astra").replace("-Sol"," Sol")
-                item["display_name"]=label+" · "+speed
+                item["display_name"]=label+" · "+mode
             if choice!=model:
-                item.update(availability_nux=None,upgrade=None,
-                            description=speed+" processing for "+model+". Higher API rates apply.")
+                item.update(availability_nux=None,upgrade=None)
+                item["description"]=("Only this message and its attachments. No history or tools. "
+                                     "Standard speed. Chat stays in Codex." if memoryless else
+                                     mode+" processing for "+model+". Higher API rates apply.")
             entries.append(item)
-            routes[choice]=(model,tier)
+            routes[choice]=d.PickerRoute(model,tier,memoryless)
     return entries,routes
 
 
@@ -291,6 +294,9 @@ def status():
                 k in ("effort","requestedEffort") and v in d.EFFORTS or
                 k=="requestRef" and isinstance(v,str) and re.fullmatch("[0-9a-f]{12}",v)}
             usage=token_usage(last.get("usage"))
+            if last.get("mode")=="memoryless":
+                result["lastResponse"]["mode"]="memoryless"
+                notice+=" · Memoryless"
             if usage:
                 result["lastResponse"]["usage"]=usage
                 if "input_tokens" in usage and "output_tokens" in usage:

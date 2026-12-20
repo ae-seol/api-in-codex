@@ -2,7 +2,7 @@
 
 Open a local project in a separate window of the official Codex desktop app. The **Project API** profile uses your OpenAI project key for model requests. Your regular Codex login, provider and model list stay in place.
 
-**0.16.2** · [한국어](guide.ko.md) · [Download ZIP](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip) · [Remote test findings in Korean](remote-findings.ko.md)
+**0.17.0** · [한국어](guide.ko.md) · [Download ZIP](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip) · [Remote test findings in Korean](remote-findings.ko.md)
 
 ## Start a chat
 
@@ -15,6 +15,12 @@ Open a local project in a separate window of the official Codex desktop app. The
 <img src="settings.png" width="440" alt="Local project, saved key and New chat settings">
 
 The initial command uses your current chat. The plugin has no prompt hooks, background forwarding, automatic Send or device key copying. An API window uses the same project files. Two agents editing the same files can conflict.
+
+## Memoryless
+
+Choose a model marked **Memoryless** for one question at a time. It uses Standard speed and your chosen reasoning effort. Each request contains the latest message and its supported attachments. Codex instructions, tools, prior messages and tool results stay out of the request. The plugin never opens a local file just because its path appears in the message.
+
+Codex keeps the conversation locally. Switching back to regular mode or continuing a fork can send that history. Open a new chat first to keep it separate. If Codex asks to compact a long Memoryless chat, start a new chat instead.
 
 ## Install and update
 

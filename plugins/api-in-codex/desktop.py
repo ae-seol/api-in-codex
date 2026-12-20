@@ -11,6 +11,7 @@ import secrets
 import subprocess
 import sys
 import threading
+from typing import NamedTuple
 import uuid
 
 ROOT = Path(__file__).resolve().parent
@@ -44,6 +45,59 @@ def models(cli=None):
     return json.loads(result.stdout)["models"]
 
 
+class PickerRoute(NamedTuple):
+    model: str
+    tier: str | None
+    memoryless: bool = False
+
+
+def current_message(items):
+    """Only accept a final user message. Never fall back to an earlier turn."""
+    last=items[-1] if items else None
+    if (not isinstance(last,dict) or last.get("role")!="user"
+            or last.get("type","message")!="message"):
+        raise L.PluginError("Memoryless requires a new user message.")
+    parts=last.get("content")
+    if isinstance(parts,str):
+        parts=[{"type":"input_text","text":parts}]
+    if not isinstance(parts,list) or not all(isinstance(p,dict) for p in parts):
+        raise L.PluginError("Invalid Memoryless message.")
+    content=[]
+    for i,part in enumerate(parts):
+        kind=part.get("type")
+        if kind=="input_text" and isinstance(part.get("text"),str):
+            text=part["text"]
+            # Codex wraps a local image in text tags containing its absolute path.
+            if (text.startswith("<image name=") and text.endswith(">") and i+1<len(parts)
+                    and parts[i+1].get("type")=="input_image"):
+                continue
+            if text=="</image>" and i and parts[i-1].get("type")=="input_image":
+                continue
+            if text.startswith(("<environment_context>","<external_browser_tabs>",
+                                "# AGENTS.md instructions for ")):
+                continue
+            if text.strip():
+                content.append({"type":kind,"text":text})
+        elif kind in ("input_image","input_file"):
+            # Forward actual attachments only. Never open a path mentioned in chat.
+            fields=("file_id","image_url") if kind=="input_image" else ("file_id","file_data","file_url")
+            sources=[k for k in fields if isinstance(part.get(k),str) and part[k]]
+            if len(sources)!=1:
+                raise L.PluginError("Attach an image or file supported by the API.")
+            key=sources[0]
+            attachment={"type":kind,key:part[key]}
+            if kind=="input_image" and part.get("detail") in ("auto","low","high","original"):
+                attachment["detail"]=part["detail"]
+            if key=="file_data" and isinstance(part.get("filename"),str):
+                attachment["filename"]=part["filename"].replace("\\","/").split("/")[-1]
+            content.append(attachment)
+        else:
+            raise L.PluginError("Memoryless supports text, images and API file attachments.")
+    if not content:
+        raise L.PluginError("Enter a message or attach a file for Memoryless.")
+    return {"role":"user","content":content}
+
+
 def inference_params(params,compact,native_models=None,routes=None):
     """Resolve only picker entries issued by this server. Never infer a route from a suffix."""
     if not isinstance(params,dict) or not isinstance(params.get("input"),list):
@@ -51,9 +105,22 @@ def inference_params(params,compact,native_models=None,routes=None):
     selected=params.get("model")
     if not isinstance(selected,str):
         raise L.PluginError("Select a model from the API profile catalog.")
-    model,tier=(routes or {}).get(selected,(selected,None))
+    model,tier,memoryless=(routes or {}).get(selected,PickerRoute(selected,None))
     if not native_models or model not in native_models:
         raise L.PluginError("Select a model from the API profile catalog.")
+    if not compact and params.get("stream") is not True:
+        raise L.PluginError("Streaming required.")
+    if memoryless:
+        if compact:
+            raise L.PluginError("Memoryless cannot compact history. Start a new chat.")
+        # Build a fresh request. History, instructions, tools, cache keys and
+        # response/conversation references can arrive in several different fields.
+        request=dict(model=model,service_tier=tier,store=False,stream=True,
+                     input=[current_message(params["input"])])
+        reasoning=params.get("reasoning")
+        if isinstance(reasoning,dict) and reasoning.get("effort") in EFFORTS:
+            request["reasoning"]={"effort":reasoning["effort"]}
+        return request
     params["model"]=model
     if tier is not None:
         if compact:
@@ -61,8 +128,6 @@ def inference_params(params,compact,native_models=None,routes=None):
         else:
             params["service_tier"]=tier
     if not compact:
-        if not params.get("stream"):
-            raise L.PluginError("Streaming required.")
         params["store"]=False
         if params.get("service_tier")=="fast":
             params["service_tier"]="priority"
@@ -115,8 +180,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not 0<size<=48*1024*1024 or self.headers.get("Content-Encoding","identity")!="identity":
                 raise L.PluginError("Unsupported body size or encoding.")
             compact=self.path.endswith("/compact")
-            params=inference_params(json.loads(self.rfile.read(size)),compact,
-                                    self.server.native_models,self.server.routes)
+            body=json.loads(self.rfile.read(size))
+            selected=body.get("model") if isinstance(body,dict) else None
+            params=inference_params(body,compact,self.server.native_models,self.server.routes)
             client=self.server.client(rid)
             reserved=True
             with self.server.lock:
@@ -127,6 +193,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             receipt=getattr(client,"receipt",None)
             if not compact:
                 receipt=response_info(params,receipt)
+                route=self.server.routes.get(selected)
+                if route and route.memoryless:
+                    receipt["mode"]="memoryless"
             self.server.last_receipt=receipt
             self.server.finish(rid,"done")
             self.server.report(params,compact,True,receipt)

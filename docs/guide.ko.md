@@ -2,7 +2,7 @@
 
 공식 Codex 데스크톱 앱에 **Project API** 전용 창을 엽니다. 이 창의 모델 요청은 현재 PC에 저장한 OpenAI 프로젝트 키를 사용합니다. 평소 쓰던 Codex의 로그인, 공급자, 모델 목록은 그대로 유지됩니다.
 
-**0.16.2** · [English](guide.md) · [ZIP 다운로드](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip) · [원격 단독 실행을 제외한 이유](remote-findings.ko.md)
+**0.17.0** · [English](guide.md) · [ZIP 다운로드](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip) · [원격 단독 실행을 제외한 이유](remote-findings.ko.md)
 
 ## 처음 사용하기
 
@@ -15,6 +15,12 @@
 <img src="settings.png" width="440" alt="프로젝트와 키를 확인하고 새 채팅을 여는 설정창">
 
 플러그인을 호출한 기존 채팅은 기존 공급자를 계속 사용합니다. 훅, 대화 자동 전달, Send 자동화, 기기 간 키 복사는 없습니다. 두 창이 같은 프로젝트 파일을 사용하므로 같은 파일을 동시에 수정하면 충돌할 수 있습니다.
+
+## Memoryless
+
+모델 목록에서 **Memoryless**가 붙은 항목을 고르세요. 속도는 Standard이며 추론 강도는 직접 고를 수 있습니다. 매번 마지막 메시지와 지원되는 첨부만 보냅니다. Codex 지침, 도구 정의, 이전 대화와 도구 결과는 보내지 않습니다. 메시지에 파일 경로만 적으면 해당 파일을 읽지 않습니다.
+
+대화는 Codex에 남습니다. 일반 모드로 돌아가거나 대화를 복사해 이어 쓰면 이전 내용도 전송될 수 있습니다. 분리하려면 새 채팅을 여세요. Memoryless에서는 기록을 압축하지 않으므로 대화가 길어져 압축 안내가 나올 때도 새로 시작하세요.
 
 ## 설치와 업데이트
 

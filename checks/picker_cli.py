@@ -23,6 +23,7 @@ class Fixture(d.Server):
     def desktop_response(self,compact,body,begin,write):
         assert not compact
         request=json.loads(body)
+        self.last_request=request
         self.seen.append((request["model"],request.get("service_tier"),request["reasoning"]["effort"]))
         begin("text/event-stream")
         def event(name,**kwargs):
@@ -36,9 +37,12 @@ class Fixture(d.Server):
 class Driver(projects.ProjectClient):
     methods=projects.ProjectClient.methods+("model/list","thread/start","thread/resume","turn/start")
 
-    def answer(self,tid,model,effort,tier):
+    def answer(self,tid,model,effort,tier,*,prompt="Reply PICKER_OK",image=None):
+        parts=[dict(type="text",text=prompt,text_elements=[])]
+        if image:
+            parts.insert(0,dict(type="localImage",path=str(image)))
         turn=self.call("turn/start",dict(threadId=tid,model=model,effort=effort,serviceTier=tier,
-                        input=[dict(type="text",text="Reply PICKER_OK",text_elements=[])]))["turn"]
+                        input=parts))["turn"]
         for line in self.process.stdout:
             event=json.loads(line)
             assert "id" not in event, "Unexpected RPC"
@@ -68,6 +72,7 @@ def main():
         listener=threading.Thread(target=server.serve_forever,kwargs={"poll_interval":0.05},daemon=True)
         listener.start()
         fast=d.MODEL+"-api-fast"
+        single=d.MODEL+"-api-memoryless"
         params=dict(cwd=str(work),sandbox="read-only",approvalPolicy="never")
         try:
             # ProjectClient removes all inherited token variables. Bind the disposable
@@ -78,17 +83,32 @@ def main():
                     catalog=app.call("model/list",dict(limit=100))["data"]
                     names={r["model"]:r["displayName"] for r in catalog if not r["hidden"]}
                     assert names[d.MODEL].endswith(" · Standard") and names[fast].endswith(" · Fast")
+                    assert names[single].endswith(" · Memoryless")
                     assert set(server.routes)==set(names)
                     print("Picker entries",len(names),names[d.MODEL],names[fast],flush=True)
                     out=app.call("thread/start",dict(params,threadSource="user"))
                     tid=out["thread"]["id"]
                     app.answer(tid,d.MODEL,None,"priority")
                     app.answer(tid,fast,"max","default")
+                    app.answer(tid,single,"medium","priority",prompt="Image only here",
+                               image=Path(__file__).resolve().parents[1]/"docs/settings.png")
+                    message,=server.last_request["input"]
+                    image,text=message["content"]
+                    assert message["role"]=="user" and image["type"]=="input_image"
+                    assert image["image_url"].startswith("data:image/")
+                    assert text==dict(type="input_text",text="Image only here")
+                    assert server.last_receipt["mode"]=="memoryless"
                 with Driver(profile) as app:
                     restored=app.call("thread/resume",dict(params,threadId=tid,excludeTurns=True))
                     assert restored["thread"]["id"]==tid
+                    app.answer(tid,single,"low","default",prompt="Fresh start")
+                    assert server.last_request==dict(model=d.MODEL,stream=True,store=False,
+                        service_tier="default",reasoning={"effort":"low"},
+                        input=[dict(role="user",content=[dict(type="input_text",text="Fresh start")])])
                     app.answer(tid,d.MODEL,"high","default")
+                    assert len(server.last_request["input"])>1 and "mode" not in server.last_receipt
                 assert server.seen==[(d.MODEL,"default",default_effort),(d.MODEL,"priority","max"),
+                                     (d.MODEL,"default","medium"),(d.MODEL,"default","low"),
                                      (d.MODEL,"default","high")],server.seen
             print("PICKER_CLI_OK",server.seen)
         finally:

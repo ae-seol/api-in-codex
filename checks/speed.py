@@ -26,8 +26,10 @@ class Speed(unittest.TestCase):
         self.entries,self.routes=native.picker(self.rows)
 
     def test_catalog_exposes_only_advertised_choices(self):
-        self.assertEqual(len(self.entries),6)
-        self.assertEqual(len(self.routes),6)
+        self.assertEqual(len(self.entries),9)
+        self.assertEqual(len(self.routes),9)
+        self.assertEqual({r.model for r in self.routes.values() if r.memoryless},self.models)
+        self.assertTrue(self.entries[2]["display_name"].endswith(" · Memoryless"))
         self.assertEqual(self.entries[0]["slug"],d.MODEL)
         self.assertNotIn("gpt-test-api-fast",self.routes)
         self.assertNotIn(d.MODEL+"-api-ultrafast",self.routes)
@@ -39,7 +41,7 @@ class Speed(unittest.TestCase):
 
     def test_relaunch_does_not_multiply_choices(self):
         fresh=self.rows+[dict(self.rows[0],slug="gpt-hidden",visibility="hide"),
-                         dict(self.rows[0],slug="gpt-disabled",supported_in_api=False),self.entries[1]]
+                         dict(self.rows[0],slug="gpt-disabled",supported_in_api=False),*self.entries[1:3]]
         with patch.object(d,"models",return_value=fresh):
             self.assertEqual(native.model_catalog(),self.rows)
 
@@ -47,7 +49,9 @@ class Speed(unittest.TestCase):
         def request(model,compact=False):
             body=dict(model=model,input=[],stream=True,service_tier="priority",reasoning={"effort":"max"})
             return d.inference_params(body,compact,self.models,self.routes)
-        for name,(model,tier) in self.routes.items():
+        for name,(model,tier,memoryless) in self.routes.items():
+            if memoryless:
+                continue
             response=request(name)
             self.assertEqual(response["model"],model)
             self.assertEqual(response["service_tier"],tier)
@@ -59,6 +63,42 @@ class Speed(unittest.TestCase):
         for unknown in (d.MODEL+"-api-ultrafast","gpt-test-api-fast","gpt-unlisted",None,[]):
             with self.assertRaises(L.PluginError):
                 request(unknown)
+
+    def test_memoryless_rebuilds_request_with_only_current_input(self):
+        image={"type":"input_image","image_url":"data:image/png;base64,AA==","detail":"high"}
+        file={"type":"input_file","filename":"note.txt","file_data":"data:text/plain;base64,QQ=="}
+        text={"type":"input_text","text":"Compare these."}
+        last=dict(type="message",role="user",id="private",content=[
+            dict(type="input_text",text='<image name=[Image #1] path="/private/photo.png">'),
+            dict(image,metadata="private"),dict(type="input_text",text="</image>"),
+            dict(file,filename="/private/note.txt"),text])
+        for model in self.models:
+            body=dict(model=model+"-api-memoryless",stream=True,store=True,service_tier="priority",
+                      input=[dict(type="additional_tools",role="developer",tools=["private"]),
+                             dict(role="user",content="private"),dict(role="assistant",content="private"),
+                             dict(type="function_call_output",output="private"),last],
+                      tools=["private"],instructions="private",conversation="private",
+                      prompt_cache_key="private",previous_response_id="private",client_metadata="private",
+                      reasoning=dict(effort="high",summary="private"),include=["private"])
+            self.assertEqual(d.inference_params(body,False,self.models,self.routes),
+                dict(model=model,stream=True,store=False,service_tier="default",reasoning={"effort":"high"},
+                     input=[dict(role="user",content=[image,file,text])]))
+            with self.assertRaises(L.PluginError):
+                d.inference_params(body,True,self.models,self.routes)
+        with self.assertRaises(L.PluginError):
+            d.inference_params(body,False,self.models,{})
+
+    def test_memoryless_never_replays_stale_messages(self):
+        previous=dict(role="user",content="private")
+        for tail in (None,dict(role="assistant",content="private"),dict(type="function_call_output"),
+                     dict(role="user",content="<environment_context>private</environment_context>"),
+                     dict(role="user",content=[]),dict(role="user",content=[dict(type="input_image")]),
+                     dict(role="user",content=[dict(type="unexpected")])):
+            with self.assertRaises(L.PluginError):
+                d.current_message([previous,tail])
+        file={"type":"input_file","file_id":"file-1"}
+        self.assertEqual(d.current_message([previous,dict(role="user",content=[file])]),
+                         dict(role="user",content=[file]))
 
     def test_one_post_preserves_model_input_and_reads_usage_from_same_stream(self):
         request=dict(model=d.MODEL,stream=True,reasoning={"effort":"medium"},instructions="Be brief.",
