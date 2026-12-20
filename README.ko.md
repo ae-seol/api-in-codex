@@ -4,6 +4,8 @@
 
 내 OpenAI API 키로 돌아가는 Codex 쌍둥이입니다. 같은 데스크톱 앱의 별도 창에서 열리고, API 사용료는 구독과 별도로 청구됩니다.
 
+**로컬 Codex 프로젝트만 지원합니다.** Remote는 아직 사용할 수 없습니다.
+
 **Codex에 다음 한 줄을 보내세요**
 
 ```text
@@ -18,3 +20,5 @@ Install https://github.com/ae-seol/api-in-codex
 **대화는 Codex에 저장됩니다.** 일반 모드로 돌아가면 Memoryless에서 나눈 대화도 다시 전송될 수 있습니다. 분리하려면 새 채팅을 여세요.
 
 [English](README.md) · [사용 안내](docs/guide.ko.md) · [ZIP 다운로드](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip)
+
+[커피 한 잔 후원하기](https://buymeacoffee.com/ae_seol)

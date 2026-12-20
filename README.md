@@ -4,6 +4,8 @@
 
 Your Codex twin, powered by your OpenAI API key. It opens in a separate window of the same desktop app. API usage is billed separately.
 
+**Local Codex projects only.** Remote isn't supported yet.
+
 **Ask Codex to install it**
 
 ```text
@@ -18,3 +20,5 @@ Ask Codex for help with everything after that. Enter your key only in **Settings
 **Codex still saves the chat locally.** Switching back to regular mode can send earlier messages, including Memoryless turns. Start a new chat to keep them separate.
 
 [한국어](README.ko.md) · [Guide](docs/guide.md) · [Download ZIP](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip)
+
+[Buy me a coffee](https://buymeacoffee.com/ae_seol)
