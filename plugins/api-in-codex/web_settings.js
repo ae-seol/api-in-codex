@@ -118,6 +118,12 @@ function entry(row, profile, detail, date, select, open) {
   }
   button.onclick = select;
   button.ondblclick = () => work(open);
+  if (date) button.onkeydown = event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    select();
+    work(open);
+  };
   return button;
 }
 function mark(list, index) {
@@ -185,20 +191,19 @@ function localControls() {
   const isAPI = selected?.profile === 'API';
   const keyReady = context.ready && !editing;
   show('returnRow', (context.windows || context.mac) && selected?.profile === 'Codex');
-  lock('openChat', !selected || (isAPI && !keyReady));
   lock('forkChat', !selected || (!isAPI && !keyReady));
-  set('forkChat', isAPI ? 'Fork to Codex' : 'Fork to API');
-  set('chatHint', !chats.length ? 'No chats listed yet. Try Rescan.' :
-      !selected ? 'Select a chat or rescan for missing history.' :
-      isAPI ? 'Open the API chat or copy its history into a new Codex chat.' :
-      'Open the Codex chat or copy its history into a new API chat.');
+  show('emptyChats', !chats.length);
+  set('forkChat', isAPI ? 'Continue with Codex ↗' : 'Continue with API ↗');
+  set('chatHint', !chats.length ? '' : !selected ? 'Select a chat to copy.' :
+      'Double-click a chat or press Enter to open the original.');
   set('chatCount', chats.length ? String(chats.length) : '');
   mark('chatList', chats.indexOf(selected));
 }
 async function refreshChats(rescan = false, background = false) {
-  const project = local.path, unassigned = $('unassigned').checked;
+  const project = local.path;
+  if (!background) notice(rescan ? 'Scanning for missing chats…' : 'Refreshing chats…');
   lastRefresh = Date.now();
-  const data = await request('chats', {project, unassigned, rescan}, background);
+  const data = await request('chats', {project, rescan}, background);
   if (finished || project !== local.path || !continuing || picker) return;
   chats = (data.chats || []).filter(row => row.id && ['Codex','API'].includes(row.profile));
   selected = desired ? chats.find(row => row.id === desired.id && (!desired.profile || row.profile === desired.profile)) : chats[0];
@@ -224,16 +229,38 @@ async function openChat(fork) {
   const auto = (context.windows || context.mac) && profile === 'Codex' && $('autoReturn').checked;
   const destination = profile === 'API' ? 'Codex' : 'your project API';
   const trigger = context.mac ? 'you quit the API app' : 'the API window closes';
-  if (!confirm('Fork this chat? Earlier messages and tool results may be sent to ' + destination + '.' +
+  if (!confirm('Continue in a copy? Your original chat stays in place. Earlier messages and tool results may be sent to ' + destination + '.' +
       (auto ? '\n\nWhen ' + trigger + ', the conversation returns as a new Codex chat.' : ''))) return;
   result(await request('branch', {...target, auto}));
 }
 on('newLocal', () => { continuing = false; localControls(); });
 on('continueLocal', async () => { continuing = true; localControls(); await refreshChats(); });
-on('refreshChats', () => refreshChats());
-on('rescanChats', () => refreshChats(true));
-$('unassigned').onchange = () => work(() => refreshChats());
-on('openChat', () => openChat(false));
+function refreshOptions(open) {
+  show('refreshOptions', open);
+  $('refreshMore').setAttribute('aria-expanded', String(open));
+}
+$('refreshMore').onclick = () => refreshOptions($('refreshOptions').hidden);
+$('refreshGroup').onkeydown = event => {
+  if (event.key === 'Escape') {
+    refreshOptions(false);
+    $('refreshMore').focus();
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    refreshOptions(true);
+    $('rescanChats').focus();
+  }
+};
+for (const event of ['pointerdown','focusin']) {
+  document.addEventListener(event, e => {
+    if (!finished && !$('refreshGroup').contains(e.target)) refreshOptions(false);
+  });
+}
+for (const id of ['refreshChats','rescanChats','emptyRescan']) {
+  on(id, () => {
+    refreshOptions(false);
+    return refreshChats(id !== 'refreshChats');
+  });
+}
 on('forkChat', () => openChat(true));
 
 function projectView() {
@@ -254,7 +281,6 @@ async function useProject(path, name, chat = null) {
   selected = null;
   chats = [];
   $('chatList').replaceChildren();
-  $('unassigned').checked = !!chat;
   $('autoReturn').checked = $('newAutoReturn').checked = true;
   projectView();
   localControls();
@@ -330,7 +356,7 @@ on('change', choose);
 on('selectProject', selectProject);
 setInterval(() => {
   if (!session || finished || busy || picker || !continuing || document.visibilityState !== 'visible') return;
-  if (document.hasFocus() && document.activeElement?.matches('input')) return;
+  if (!$('refreshOptions').hidden || (document.hasFocus() && document.activeElement?.matches('input, .item'))) return;
   if (Date.now()-lastRefresh > 25000) work(() => refreshChats(false,true), true);
 }, 5000);
 

@@ -88,8 +88,7 @@ def preferences(data):
         project=project_path(data.get("project"))
         if action=="chats":
             warnings=[]
-            rows=projects.chats(native.PROFILE,project,rescan=data.get("rescan") is True,
-                                unassigned=data.get("unassigned") is True,warnings=warnings)
+            rows=projects.chats(native.PROFILE,project,rescan=data.get("rescan") is True,warnings=warnings)
             return {"chats":rows,"notice":" ".join(warnings)}
         if action=="open":
             if not data.get("id") or data.get("profile") not in ("Codex","API"):

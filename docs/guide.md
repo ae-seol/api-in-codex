@@ -25,8 +25,15 @@ Click the **model name** at the bottom right, then click it again in the pop-up.
 
 ## 3. Continue a chat
 
-Select **Continue** and choose a chat. **Fork to API** and **Fork to Codex** create a copy and keep the original.
+Open **Copy & Fork**, select a chat and choose **Continue with API** or **Continue with Codex**. The other window opens a copy and keeps the original intact. Continuing with API can send earlier messages and tool results to your project API.
 
-<a href="chats.png"><img src="fork-to-api.png" width="380" alt="Select a Codex chat and choose Fork to API"></a> <a href="api.png"><img src="fork-to-codex.png" width="380" alt="Select an API chat and choose Fork to Codex"></a>
+<a href="chats.png"><img src="fork-to-api.png" width="380" alt="Select a Codex chat and choose Continue with API"></a> <a href="api.png"><img src="fork-to-codex.png" width="380" alt="Select an API chat and choose Continue with Codex"></a>
 
-For automatic return, leave **Return as a new Codex chat** checked. After the reply, close all API windows on Windows or quit the API app with **⌘Q** on Mac.
+- To open the original, double-click a chat or focus it and press Enter.
+- Choose **Refresh** to reload the list. For missing chats, use **Refresh ▾ → Rescan for missing chats**. Chats without a project appear only when you select their exact working folder.
+
+## 4. Return to Codex automatically
+
+Leave **Return as a new Codex chat** checked when using **New chat** or **Continue with API**. After the reply finishes, close the last API window on Windows. The plugin asks the API app to quit. On Mac, quit the API app with **⌘Q**. Closing a tab or minimizing a window keeps the session open.
+
+Look for a **new chat** in the same Codex project. Existing chats stay separate. Empty and unchanged chats are skipped. Use `@API in Codex status` to check the last close time and number of chats returned.

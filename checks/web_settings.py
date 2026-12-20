@@ -127,7 +127,7 @@ class Settings(unittest.TestCase):
                              413 if duplicate=="Content-Length" else 403)
         self.assertEqual(self.request(token=None,headers_only=True)[0],403)
         for request in ([],{"action":"return"},{"action":"typo"},{"action":"run","auto":"yes"},
-                        {"action":"open","key":self.secret}):
+                        {"action":"chats","unassigned":True},{"action":"open","key":self.secret}):
             self.assertEqual(self.request(token=session,data=request)[0],400)
         self.assertEqual(self.request(token=session,headers={"Content-Length":"20000"},
                                       headers_only=True)[0],413)
@@ -140,7 +140,7 @@ class Settings(unittest.TestCase):
         for i in (True,False):
             for request in ({"action":"run","project":"/demo","auto":i},
                             {"action":"branch","project":"/demo","auto":i,"profile":"Codex","id":"chat"},
-                            {"action":"chats","project":"/demo","unassigned":False,"rescan":i}):
+                            {"action":"chats","project":"/demo","rescan":i}):
                 status,body,_=self.request(token=session,data=request)
                 self.assertEqual(status,200)
                 self.assertNotIn("error",json.loads(body))

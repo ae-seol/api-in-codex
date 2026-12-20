@@ -385,7 +385,9 @@ class Tests(unittest.TestCase):
         match=lambda path,tid="a",pid=None:scope.match(dict(cwd=path,id=tid,projectId=pid))
         self.assertEqual(match(r"\\?\C:\WORK"),"folder")
         self.assertEqual(match("C:/Work/lib"),"subfolder")
-        self.assertEqual(match(r"C:\work\lib","free"),"unassigned")
+        self.assertEqual(match(r"C:\work","free"),"folder")
+        self.assertIsNone(match(r"C:\work\lib","free"))
+        self.assertEqual(match(r"C:\work\lib","free","top"),"subfolder")
         self.assertEqual(match(r"C:\linked-worktree","old"),"project")
         self.assertIsNone(match(r"C:\work\repo\test"))
         self.assertIsNone(match(r"C:\workbench"))
@@ -401,6 +403,30 @@ class Tests(unittest.TestCase):
         scope=projects.Scope(r"\\wsl$\Ubuntu\home\proj",[],{})
         self.assertEqual(scope.match(dict(id="a",cwd=r"\\wsl.localhost\ubuntu\home\proj\src")),"subfolder")
         self.assertIsNone(scope.match(dict(id="b",cwd=r"\\wsl.localhost\ubuntu\home\Proj")))
+
+    def test_only_exact_projectless_chats_are_listed(self):
+        root=self.home/"workspace"
+        tids=["00000000-1111-2222-3333-44444444444"+str(i) for i in range(2)]
+        with patch.object(projects,"ProjectClient") as client,\
+                patch.object(projects,"_local_metadata",return_value={"projectless-thread-ids":tids}):
+            mock=client.return_value.__enter__.return_value
+            mock.list.side_effect=lambda method="project/list",**kw: [] if method=="project/list" else [
+                dict(id=tids[0],cwd=str(root)),dict(id=tids[1],cwd=str(root/"src"))]
+            for refresh in (False,True):
+                for folder,tid in zip((root,root/"src"),tids):
+                    rows=projects.index(self.home,folder,"Codex",rescan=refresh)
+                    self.assertEqual([t["id"] for t in rows],[tid])
+
+    def test_return_verification_checks_project_after_rescan(self):
+        with patch.object(h,"Client") as client,patch.object(projects,"project_id",return_value="local"):
+            reader=client.return_value.__enter__.return_value
+            reader.list.side_effect=[[],[],[{"id":"copy"}]]
+            h.verify_return(self.home,"copy")
+            self.assertEqual(reader.list.call_args.kwargs["projectId"],"local")
+            self.assertEqual(reader.list.call_args.kwargs["includedThreadIds"],["copy"])
+            reader.list.side_effect=[[],[],[]]
+            with self.assertRaisesRegex(L.PluginError,"Copy saved"):
+                h.verify_return(self.home,"copy")
 
     def test_scan_only_when_requested_preserves_indexed_rows(self):
         tid=lambda i:"00000000-1111-2222-3333-44444444444"+str(i)

@@ -142,7 +142,7 @@ def read_package():
             raise RuntimeError(f"Missing or unsafe {name}. Extract the full ZIP or clone the full repository.")
         content[name] = src.read_bytes()
     plugin = json.loads(content[PLUGIN])
-    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.17.0":
+    if plugin["name"] != "api-in-codex" or plugin["version"] != "0.18.0":
         raise RuntimeError("Installer and plugin versions do not match.")
     fingerprint = sha256(b"".join(sha256(content[f]).digest() for f in FILES)).hexdigest()[:16]
     rel = "./plugins/api-in-codex-" + plugin["version"] + "-" + fingerprint

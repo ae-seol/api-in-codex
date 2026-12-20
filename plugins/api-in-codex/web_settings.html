@@ -49,7 +49,7 @@
 
         <div class="segments" role="group" aria-label="Chat">
           <button id="newLocal" aria-pressed="true">New chat</button>
-          <button id="continueLocal" aria-pressed="false">Continue</button>
+          <button id="continueLocal" aria-pressed="false">Copy &amp; Fork</button>
         </div>
         <section id="newPanel">
           <label class="check" id="newReturnRow" hidden><input type="checkbox" id="newAutoReturn" checked>Return as a new Codex chat when the API window closes</label>
@@ -58,17 +58,21 @@
         <section id="chatsPanel" hidden>
           <div class="row">
             <h2>Project chats</h2><span class="muted grow" id="chatCount"></span>
-            <button class="quiet" id="refreshChats" title="Reload the chat list">Refresh</button>
-            <button class="quiet" id="rescanChats" title="Look for chats missing from the list">Rescan</button>
+            <div id="refreshGroup" role="group" aria-label="Refresh chats">
+              <button id="refreshChats" title="Reload the chat list">Refresh</button>
+              <button id="refreshMore" aria-label="More refresh options" aria-expanded="false" aria-controls="refreshOptions">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+              </button>
+              <div id="refreshOptions" hidden>
+                <button id="rescanChats">Rescan for missing chats</button>
+              </div>
+            </div>
           </div>
           <div id="chatList" class="list" role="group" aria-label="Project chats"></div>
-          <label class="check"><input type="checkbox" id="unassigned">Include unassigned chats</label>
+          <p id="emptyChats" hidden>No chats found. <button class="quiet" id="emptyRescan">Rescan for missing chats</button></p>
           <label class="check" id="returnRow" hidden><input type="checkbox" id="autoReturn" checked>Return as a new Codex chat when the API window closes</label>
           <p id="chatHint"></p>
-          <div class="row actions">
-            <button id="openChat" class="grow">Open original</button>
-            <button id="forkChat" class="primary grow">Fork to API</button>
-          </div>
+          <button id="forkChat" class="primary wide" aria-describedby="chatHint">Continue with API ↗</button>
         </section>
       </section>
     </fieldset>

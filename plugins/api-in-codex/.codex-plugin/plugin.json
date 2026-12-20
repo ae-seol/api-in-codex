@@ -1,6 +1,6 @@
 {
   "name": "api-in-codex",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Start or continue a local project chat in the official desktop app with your OpenAI API key.",
   "skills": "./skills/",
   "onboardingSkill": "./skills/api-in-codex-setup/SKILL.md",

@@ -11,7 +11,7 @@ Use the installed plugin for explicit requests. A bare mention, Settings or 설�
 | --- | --- |
 | Settings, key, setup | `setup` |
 | Run, new chat, 실행 | `run` |
-| Continue, chats, 이어쓰기 | `chats` |
+| Copy & Fork, Continue, chats, 이어쓰기 | `chats` |
 | Change project | `projects` |
 | Status, speed, tokens, last receipt | `status` |
 | Local chat counts | `diagnose` |
@@ -21,6 +21,6 @@ On Windows run `& '<plugin-root>\launch.ps1' ACTION`. If script policy blocks th
 
 Report the launch result or error briefly. The user types the key only in the settings page and chooses which history to fork. Never request a key in chat, read saved credentials or pass a prompt to the launcher. Opening a window leaves this chat on its current provider. User messages go to the project API inside the separate API window. There are no forwarding hooks or Remote commands.
 
-Report speed and token usage for the API profile’s last response only. Use the returned `serviceTier` for speed. Cached and reasoning tokens are included in input and output respectively. Missing values are unknown.
+Report speed and token usage for the API profile’s last response only. Use the returned `serviceTier` for speed. Cached and reasoning tokens are included in input and output respectively. Missing values are unknown. For auto-return status, report the returned chat count and elapsed time from `returned` and `closeMs` when available. Mention any incomplete return or tray notice.
 
 For a single question, choose **Memoryless** in the API model picker. It sends only the current message and supported attachments, without tools. Codex keeps local history. Start a new chat before returning to regular mode to avoid sharing that history.

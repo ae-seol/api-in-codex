@@ -120,6 +120,24 @@ def last(app,tid,*,allow_empty=False):
     return turns[0]["id"]
 
 
+def listed_return(app,tid,project_id):
+    """Check the ordinary Codex list, without the plugin's marker fallback."""
+    filters=dict(includedThreadIds=[tid],archived=False,sourceKinds=projects.SOURCES,useStateDbOnly=True)
+    if project_id:
+        filters["projectId"]=project_id
+    return any(t["id"]==tid for t in app.list("thread/list",**filters))
+
+
+def verify_return(project,tid):
+    # Reopen the index after the writer exits, as a second desktop client would.
+    with Client(d.HOME) as app:
+        project_id=projects.project_id(app,project)
+        if not listed_return(app,tid,project_id):
+            list(app.list("thread/list",useStateDbOnly=False,modelProviders=[]))
+            if not listed_return(app,tid,project_id):
+                raise L.PluginError("Copy saved. Open it from Copy & Fork by double-clicking the Codex chat.")
+
+
 def transfer(project,label,tid,automatic=False):
     """No turn/start, no inference and no edits to the source. Always produce a separate fork."""
     check_id(tid)
@@ -169,8 +187,15 @@ def transfer(project,label,tid,automatic=False):
             copy_log(locate(src,row),src,dst)
         with Client(dst) as create:
             project_id=projects.project_id(create,project)
-            # Force the official rollout scanner to discover the newly staged parents.
-            list(create.list("thread/list",modelProviders=[],useStateDbOnly=False))
+            # Most app servers can find a staged session by ID without rescanning
+            # the user's whole history. Older versions need a discovery pass.
+            try:
+                staged=create.call("thread/read",dict(threadId=tid,includeTurns=False))["thread"]
+            except L.PluginError:
+                list(create.list("thread/list",modelProviders=[],useStateDbOnly=False))
+            else:
+                if staged.get("id")!=tid or projects.norm(staged["cwd"])!=projects.norm(workspace):
+                    raise L.PluginError("Could not verify the staged conversation.")
             # On a fresh profile the paginated index can be empty until fork hydrates it.
             # Limit the fork to exactly the stable turn verified in the source profile.
             new=create.call("thread/fork",dict(threadId=tid,cwd=workspace,lastTurnId=turn,
@@ -191,6 +216,8 @@ def transfer(project,label,tid,automatic=False):
             create.call("thread/name/set",dict(threadId=fork,name=name))
         native.atomic_write(directory/(fork+".json"),L.encode(dict(parent=tid,turn=turn,auto=False,
                             workspace=L.digest(projects.norm(workspace)))))
+        if automatic and host.desktop_cli():
+            verify_return(project,fork)
         return {"profile":target,"id":fork,"answer":"New conversation branch created."}
 
 
@@ -213,17 +240,17 @@ def watch(project,tid):
     status=json.loads((native.BASE/"status.json").read_bytes())
     pid=status.get("pid")
     script=Path(__file__).resolve().with_name("return_watch.py")
-    message="Window opened. Use Continue → Fork to Codex to bring the chat back."
+    message="Window opened. Use Copy & Fork → Continue with Codex to bring the chat back."
     if (status.get("state")!="running" or type(pid) is not int or not 0<pid<=0xffffffff
             or not script.is_file()):
         raise L.PluginError(message)
-    if host.MAC:
+    if host.MAC or "quitSession" in status:
         session=status.get("quitSession")
         if status.get("provider")!=native.PROVIDER or not isinstance(session,str) or len(session)!=32:
             raise L.PluginError(message)
         native.atomic_write(marker,L.encode(dict(record,auto=True,quitSession=session,quitRoot=str(project))))
         return
-    # A long-lived watcher needs the local runtime and profile paths only.
+    # A pre-0.18 Windows launcher already running in the tray needs its own watcher.
     keep={"APPDATA","LOCALAPPDATA","USERPROFILE","HOMEDRIVE","HOMEPATH","USERNAME","USERDOMAIN",
           "SYSTEMROOT","SYSTEMDRIVE","WINDIR","COMSPEC","PATH","PATHEXT","TEMP","TMP","PROGRAMDATA",
           "PROGRAMFILES","PROGRAMFILES(X86)","CODEX_HOME","CODEX_DISABLE_AUTO_UPDATE"}

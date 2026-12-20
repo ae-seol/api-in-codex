@@ -268,11 +268,16 @@ def status():
         if state.get("provider")!=PROVIDER:
             return {"speedNotice":notice}
         phase=state.get("state")
-        if phase not in ("starting","running","closed"):
+        if phase not in ("starting","running","closing","closed"):
             return {"speedNotice":notice}
         result={"notice":"Last launch · "+phase+" · completed="+str(int(state.get("completed",0)))}
+        if isinstance(state.get("closeMs"),int):
+            result.update(closeMs=state["closeMs"],returned=state.get("returned",0))
+            result["notice"]+=f" · Returned {result['returned']} · {result['closeMs']/1000:.2f}s"
+        if state.get("trayOpen") and phase=="running":
+            result["notice"]+=" · API app still in tray. Quit the API app to finish."
         if state.get("returnFailures"):
-            result["notice"]+=" · Return incomplete. Use Continue → Fork to Codex."
+            result["notice"]+=" · Return incomplete. Use Copy & Fork → Continue with Codex."
         if phase=="running" and "pickerChoices" not in state:
             notice="Restart the API window once to load speed choices."
         last=state.get("lastResponse") or {}
@@ -404,7 +409,7 @@ def run():
         try:
             host.lock_file(lock)
         except OSError:
-            if host.MAC and (BASE/"status.json").exists():
+            if (BASE/"status.json").exists():
                 active=json.loads((BASE/"status.json").read_bytes())
                 if active.get("state")!="running":
                     raise L.PluginError("Wait for the API app to finish starting or quitting.")
@@ -421,8 +426,7 @@ def run():
             first_workspace(project)
             status={"state":"starting","models":len(rows),"pickerChoices":len(server.routes),"provider":PROVIDER,
                     "pid":0,"requests":0,"completed":0}
-            if host.MAC:
-                status["quitSession"]=uuid.uuid4().hex
+            status["quitSession"]=uuid.uuid4().hex
             report(status)
             def observed(params,compact,success,receipt):
                 with server.lock:
@@ -433,7 +437,7 @@ def run():
                         status["lastResponse"]=receipt
                     report(status)
             server.report=observed
-            threading.Thread(target=server.serve_forever,daemon=True).start()
+            threading.Thread(target=server.serve_forever,kwargs={"poll_interval":.1},daemon=True).start()
             try:
                 command=arguments(app,project,thread)
                 process=subprocess.Popen(command,env=environment(server),cwd=BASE,stdin=subprocess.DEVNULL,
@@ -446,8 +450,14 @@ def run():
                     opened("API · profile started · ",models=len(rows))
                 else:
                     raise L.PluginError("The desktop process exited. Check the installed Codex app.")
-                code=process.wait()
-                status.update(state="closed",exit=code)
+                import return_watch
+                if host.WINDOWS:
+                    started=return_watch.wait_windows(process,server,status)
+                    code=process.returncode
+                else:
+                    code=process.wait()
+                    started=time.monotonic()
+                status.update(state="closing",exit=code)
                 report(status)
             finally:
                 server.stopping.set()
@@ -455,12 +465,8 @@ def run():
                 with server.lock:
                     for rid in server.running:
                         L.finish(rid,"cancelled")
-        if host.MAC:
-            # The app can keep running after its last Mac window closes.
-            # This process owns the app, so it can handle Quit without a watcher.
-            import return_watch
-            status["returnFailures"]=return_watch.after_quit(status["quitSession"])
-            report(status)
+        status["state"]="closed"
+        return_watch.finish_session(status,started)
 
 
 if __name__=="__main__":

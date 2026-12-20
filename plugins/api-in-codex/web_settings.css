@@ -60,12 +60,20 @@ input[type=checkbox] { accent-color: #111; width: 15px; height: 15px; margin: 2p
 .segments button { background: transparent; flex: 1; min-height: 32px; padding: 5px 10px; border: 0; border-radius: 7px }
 .segments button:hover:enabled { background: #e8e8e8 }
 .segments button[aria-pressed=true] { background: white; box-shadow: 0 1px 3px #0001; font-weight: 600 }
-.actions { margin-top: 15px }
-.actions button { min-height: 43px }
 #keyPanel { margin-top: 15px }
 #chatsPanel, #pickerNote:not(:empty), #chatHint, #newReturnRow { margin-top: 13px }
 #search { margin-top: 6px }
-#refreshChats { margin-right: -9px }
+#refreshGroup { display: flex; position: relative; flex: none }
+#refreshGroup button { min-height: 31px; padding: 5px 10px; font-size: 12.5px }
+#refreshChats { border-radius: 8px 0 0 8px }
+#refreshGroup #refreshMore { border-radius: 0 8px 8px 0; border-left: 0; display: grid; place-items: center; padding: 4px 8px }
+#refreshMore[aria-expanded=true] { background: #eee }
+#refreshOptions { position: absolute; z-index: 1; top: calc(100% + 5px); right: 0; background: white;
+  border: 1px solid var(--line); padding: 4px; border-radius: 11px; box-shadow: 0 6px 20px #0002 }
+#refreshOptions button { border-color: transparent; border-radius: 7px }
+#emptyChats { text-align: center; padding: 14px 0 }
+#emptyRescan { text-decoration: underline; text-underline-offset: 3px; color: #181818 }
+#chatHint:empty { display: none }
 #message { border-top: 1px solid #eee; margin-top: 16px; padding-top: 12px; font-size: 13px }
 #message[role=alert] { color: #181818; font-weight: 550 }
 .list { display: grid; gap: 3px; max-height: min(34vh, 272px); overflow: auto; overscroll-behavior: contain; margin-top: 9px; padding: 3px }
@@ -84,7 +92,5 @@ input[type=checkbox] { accent-color: #111; width: 15px; height: 15px; margin: 2p
   body { padding: 12px 9px; align-items: start }
   main { padding: 18px; border-radius: 17px }
   .segments button { padding: 5px 4px }
-  .actions { flex-wrap: wrap }
-  .actions button { min-width: min-content }
   .item .date { display: none }
 }

@@ -30,7 +30,7 @@ ASSETS={
 ACTIONS={
     "read":set(), "save":{"revision","key"}, "forget":{"revision"},
     "projects":set(), "folder":{"project"}, "resolve-link":{"link"},
-    "run":{"project","auto"}, "chats":{"project","unassigned","rescan"},
+    "run":{"project","auto"}, "chats":{"project","rescan"},
     "branch":{"project","profile","id","auto"}, "open":{"project","profile","id"},
 }
 CHAT_LINK=re.compile(r"codex://threads/"+L.THREAD.pattern)
@@ -188,7 +188,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         action=data.get("action")
         if (not isinstance(action,str) or action not in ACTIONS or
                 data.keys()-{"action"}-ACTIONS[action] or
-                any(not isinstance(data[k],bool) for k in ("auto","unassigned","rescan") if k in data)):
+                any(not isinstance(data[k],bool) for k in ("auto","rescan") if k in data)):
             return self.send_error(400)
         if action=="resolve-link" and (not isinstance(data.get("link"),str) or
                                        not CHAT_LINK.fullmatch(data["link"])):

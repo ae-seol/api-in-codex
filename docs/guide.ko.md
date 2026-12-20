@@ -25,8 +25,15 @@
 
 ## 3. 대화 이어가기
 
-**Continue**에서 대화를 고르세요. **Fork to API** 또는 **Fork to Codex**를 누르면 원본은 그대로 두고 다른 창에서 복사본을 엽니다.
+**Copy & Fork**에서 대화를 고르고 **Continue with API** 또는 **Continue with Codex**를 누르세요. 원본은 그대로 두고 다른 창에서 복사본을 엽니다. API에서 이어 쓰면 이전 메시지와 도구 결과도 프로젝트 API로 전송될 수 있습니다.
 
-<a href="chats.png"><img src="fork-to-api.png" width="380" alt="Codex 대화를 선택하고 Fork to API로 복사하는 화면"></a> <a href="api.png"><img src="fork-to-codex.png" width="380" alt="API 대화를 선택하고 Fork to Codex로 복사하는 화면"></a>
+<a href="chats.png"><img src="fork-to-api.png" width="380" alt="Codex 대화를 선택하고 Continue with API로 복사하는 화면"></a> <a href="api.png"><img src="fork-to-codex.png" width="380" alt="API 대화를 선택하고 Continue with Codex로 복사하는 화면"></a>
 
-자동 복귀하려면 **Return as a new Codex chat**을 켜 두세요. 답변이 끝나면 Windows에서는 API 창을 모두 닫고, Mac에서는 **⌘Q**로 API 앱을 종료하세요.
+- **원본 열기**는 대화를 더블클릭하거나 키보드로 대화에 이동한 뒤 Enter를 누르세요.
+- **Refresh**로 목록을 갱신하세요. 대화가 빠졌다면 **Refresh 옆 ▾ → Rescan for missing chats**를 선택하세요. 프로젝트 미소속 대화는 작업 폴더를 정확히 선택했을 때 표시됩니다.
+
+## 4. 일반 Codex로 자동 복귀하기
+
+**New chat** 또는 **Continue with API**에서 **Return as a new Codex chat**을 켜 두세요. 답변이 끝나면 Windows에서 마지막 API 창을 닫으세요. 플러그인이 API 앱에 종료를 요청합니다. Mac에서는 **⌘Q**로 API 앱을 종료하세요. 탭만 닫거나 창을 최소화하면 복귀하지 않습니다.
+
+일반 Codex의 같은 프로젝트에 **새 대화**가 생깁니다. 기존 대화에 합쳐지지 않습니다. 빈 대화와 변경이 없는 대화는 건너뜁니다. `@API in Codex status`에서 최근 종료 처리 시간과 복귀한 대화 수를 확인할 수 있습니다.

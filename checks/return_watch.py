@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock,patch
 
@@ -71,7 +72,7 @@ class Tests(unittest.TestCase):
             self.marker.write_bytes(w.L.encode(record))
             self.assertEqual(w.after_quit(session),0)
             self.assertEqual(w.after_quit(session),0)
-            bring_back.assert_called_once_with(self.root,TID)
+            bring_back.assert_called_once_with(self.root,TID,None)
             self.assertEqual(json.loads(self.marker.read_bytes()),dict(turn="initial",auto=False))
             h.watch(self.root,TID)
             h.disarm(self.root,TID)
@@ -86,6 +87,66 @@ class Tests(unittest.TestCase):
         self.assertEqual(visible.call_count,len(sequence))
         self.assertEqual(exited.call_count,len(sequence)-1)
         exited.assert_called_with(2500)
+
+    def test_owner_waits_for_last_window_and_idle_bridge(self):
+        proc=Mock(pid=1234)
+        server=Mock(running=set(),lock=threading.Lock(),stopping=threading.Event())
+        tick=0
+        busy=True
+        def wait(timeout):
+            nonlocal tick,busy
+            if not busy:
+                return 0
+            tick+=1
+            if tick==47:server.running.add("request")
+            if tick==59:server.running.clear()
+            self.assertLess(tick,70)
+            raise subprocess.TimeoutExpired("fixture",timeout)
+        def close(child):
+            nonlocal busy
+            self.assertIs(child,proc)
+            self.assertTrue(server.stopping.is_set())
+            self.assertEqual(tick,65)
+            busy=False
+            return True
+        proc.wait.side_effect=wait
+        proc.poll.side_effect=lambda:None if busy else 0
+        with patch.object(w.time,"monotonic",side_effect=lambda:tick/4),\
+             patch.object(w,"visible",side_effect=lambda pid:tick in (27,28,33,38,42)),\
+             patch.object(w,"quit_desktop",side_effect=close) as quit_app:
+            self.assertEqual(w.wait_windows(proc,server,{}),59/4)
+            quit_app.assert_called_once_with(proc)
+
+    def test_refused_quit_leaves_bridge_usable(self):
+        proc=Mock(pid=1234)
+        server=Mock(running=set(),lock=threading.Lock(),stopping=threading.Event())
+        proc.wait.side_effect=subprocess.TimeoutExpired("fixture",.25)
+        proc.poll.side_effect=[None,None,None,None,0]
+        status={}
+        with patch.object(w.time,"monotonic",side_effect=[0,8,10,12]),\
+             patch.object(w,"visible",side_effect=[True,False,False,False]),\
+             patch.object(w,"quit_desktop",return_value=False),patch.object(w,"finish_session") as fallback:
+            w.wait_windows(proc,server,status)
+            fallback.assert_called_once_with(status,8)
+        self.assertTrue(status["trayOpen"])
+        self.assertFalse(server.stopping.is_set())
+        proc.terminate.assert_not_called()
+        proc.kill.assert_not_called()
+
+    def test_windows_session_returns_without_a_second_process(self):
+        session="f"*32
+        status=dict(state="running",provider=h.native.PROVIDER,pid=1234,quitSession=session)
+        h.native.report(status)
+        with patch.object(w.host,"WINDOWS",True),patch.object(subprocess,"Popen") as child,\
+             patch.object(h,"transfer",return_value={"profile":"Codex"}) as transfer:
+            h.watch(self.root,TID)
+            child.assert_not_called()
+            status["state"]="closed"
+            w.finish_session(status,w.time.monotonic()-2)
+            self.assertEqual(h.native.status()["returned"],1)
+            self.assertGreaterEqual(h.native.status()["closeMs"],2000)
+            self.assertEqual(w.after_quit(session),0)
+            transfer.assert_called_once_with(self.root,"API",TID,automatic=True)
 
     def test_only_matching_visible_unowned_window(self):
         # Fake user32 callbacks avoid opening or enumerating desktop windows.

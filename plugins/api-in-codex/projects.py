@@ -38,7 +38,7 @@ class ProjectClient:
         self.timer=threading.Timer(100,self.process.kill)
         self.timer.start()
         try:
-            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.17.0"),
+            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.18.0"),
                                         capabilities=dict(experimentalApi=True)))
             self.call("initialized",{},False)
             return self
@@ -324,11 +324,12 @@ class Scope:
         if assigned and self.selected and assigned in self.folders and assigned!=self.selected:
             return None
         exact=current==self.path
+        if tid in self.detached and not assigned:
+            # An explicitly projectless chat belongs only in its own working folder.
+            return "folder" if exact else None
         # A more specific saved root owns its own subtree. Drive-wide matches need opt-in.
         base=next((r for r in self.sorted_roots if _inside(current,r)),None)
         nested=not exact and _inside(current,self.path) and (not base or _inside(self.path,base))
-        if tid in self.detached and not assigned:
-            return "unassigned" if exact or nested else None
         if exact:
             return "folder"
         if nested:
@@ -341,7 +342,7 @@ class Scope:
 SOURCES=["vscode","cli","appServer","exec"]
 
 
-def index(home,project,label,*,rescan=False,unassigned=False,diagnostics=None):
+def index(home,project,label,*,rescan=False,diagnostics=None):
     """Ordinary refresh is index-only. A requested rescan asks Codex to repair metadata."""
     if not home.is_dir():
         return []
@@ -366,7 +367,7 @@ def index(home,project,label,*,rescan=False,unassigned=False,diagnostics=None):
             rows[row["id"]]=row
         for row in rows.values():
             match=scope.match(row)
-            if not match or (match in ("unassigned","drive") and not unassigned):
+            if not match or (match=="drive" and diagnostics is None):
                 continue
             tid=row.get("id","")
             if not L.THREAD.fullmatch(tid):
@@ -380,12 +381,12 @@ def index(home,project,label,*,rescan=False,unassigned=False,diagnostics=None):
     return result
 
 
-def chats(profile,project,*,rescan=False,unassigned=False,warnings=None):
+def chats(profile,project,*,rescan=False,warnings=None):
     if profile.resolve()==d.HOME:
         raise L.PluginError("Profiles must be separate.")
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        a=pool.submit(index,d.HOME,project,"Codex",rescan=rescan,unassigned=unassigned)
-        b=pool.submit(index,profile,project,"API",rescan=rescan,unassigned=unassigned)
+        a=pool.submit(index,d.HOME,project,"Codex",rescan=rescan)
+        b=pool.submit(index,profile,project,"API",rescan=rescan)
         results=[]
         for name,batch in (("Codex",a),("API",b)):
             try:
@@ -405,13 +406,12 @@ def diagnose(profile,project):
             lines.append(label+" · profile not initialized")
             continue
         stats={}
-        rows=index(home,project,label,unassigned=True,diagnostics=stats)
-        detached=sum(t["match"]=="unassigned" for t in rows)
+        rows=index(home,project,label,diagnostics=stats)
         nested=sum(t["match"]=="subfolder" for t in rows)
         drive=sum(t["match"]=="drive" for t in rows)
-        count=len(rows)-detached-drive
+        count=len(rows)-drive
         lines.append(f"{label} · {count} {'chat' if count==1 else 'chats'} · {nested} in subfolders · "
-                     f"{detached} unassigned · {drive} drive-level matches · "
+                     f"{drive} drive-level matches · "
                      f"{stats['archived']} archived · {stats['other']} from other providers · "
                      f"{stats['extra']} found by scan")
     return {"answer":"\n".join(lines),"notice":"This PC and project only. No remote connection or model call."}
@@ -422,7 +422,7 @@ def check_chat(profile,project,label,tid):
         raise L.PluginError("Select a chat from this project.")
     home=profile if label=="API" else d.HOME
     for rescan in (False,True):
-        for row in index(home,project,label,rescan=rescan,unassigned=True):
+        for row in index(home,project,label,rescan=rescan):
             if row["id"]==tid:
                 return row
     raise L.PluginError("This chat moved. Refresh the list.")
