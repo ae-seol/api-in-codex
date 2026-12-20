@@ -10,7 +10,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"plugins/api-in-codex"
 import desktop as d
 import ledger as L
 import native
-from openai_api import ResponseInfo
+from openai_api import Client, ResponseInfo, token_usage
 
 
 def row(name,**fields):
@@ -59,6 +59,46 @@ class Speed(unittest.TestCase):
         for unknown in (d.MODEL+"-api-ultrafast","gpt-test-api-fast","gpt-unlisted",None,[]):
             with self.assertRaises(L.PluginError):
                 request(unknown)
+
+    def test_one_post_preserves_model_input_and_reads_usage_from_same_stream(self):
+        request=dict(model=d.MODEL,stream=True,reasoning={"effort":"medium"},instructions="Be brief.",
+                     input=[{"role":"user","content":"Hello"},{"type":"function_call_output",
+                            "call_id":"call_1","output":"private"}],tools=[{"type":"web_search"}])
+        params=d.inference_params(json.loads(L.encode(request)),False,self.models,self.routes)
+        usage=dict(input_tokens=1250,input_tokens_details={"cached_tokens":1024},
+                   output_tokens=70,output_tokens_details={"reasoning_tokens":48})
+        event=L.encode(dict(type="response.completed",response=dict(output="private",usage=usage)))
+        stream=b"data: "+event+b"\r\n\r\n"
+        chunks=[]
+        with patch("openai_api.http.client.HTTPSConnection") as https:
+            connection=https.return_value
+            response=connection.getresponse.return_value
+            response.status=200
+            response.read1.side_effect=[stream[:31],stream[31:],b""]
+            response.getheader.return_value=None
+            client=Client("test")
+            client.desktop_response(False,L.encode(params),lambda _:None,chunks.append)
+            connection.request.assert_called_once()
+            call=connection.request.call_args
+            self.assertEqual(call.args,("POST","/v1/responses"))
+            self.assertEqual(json.loads(call.kwargs["body"]),dict(request,service_tier="default",store=False))
+        self.assertEqual(b"".join(chunks),stream)
+        self.assertEqual(client.receipt["usage"],usage)
+        with tempfile.TemporaryDirectory() as tmp,patch.object(native,"BASE",Path(tmp).resolve()):
+            info=d.response_info(params,client.receipt)
+            info["usage"]["extra"]="private"
+            native.report(dict(provider=native.PROVIDER,state="closed",lastResponse=info))
+            data=native.status()
+            self.assertEqual(data["lastResponse"]["usage"],usage)
+            self.assertIn("Tokens in 1,250 / out 70",data["speedNotice"])
+            self.assertNotIn("private",json.dumps(data))
+
+    def test_missing_and_invalid_token_counts(self):
+        for value in (None,{},[],dict(input_tokens=-1,output_tokens=True),dict(input_tokens="private")):
+            self.assertEqual(token_usage(value),{})
+        self.assertEqual(token_usage(dict(input_tokens=0,input_tokens_details=dict(cached_tokens=1),
+                                         output_tokens=5,output_tokens_details=dict(reasoning_tokens=0))),
+                         dict(input_tokens=0,output_tokens=5,output_tokens_details=dict(reasoning_tokens=0)))
 
     def test_stream_with_chunked_crlf_and_multiple_data_lines(self):
         for separator in (b"\n",b"\r\n"):

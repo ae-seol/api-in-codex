@@ -86,12 +86,14 @@ class Tests(unittest.TestCase):
         with d.Server(("127.0.0.1",0),d.Handler) as server:
             n.configure(n.PROFILE,server,[self.model])
             self.assertNotIn(server.state["ticket"],cfg.read_text("utf8"))
-            before=cfg.read_text("utf8").replace('effort = "max"','effort = "high"')
+            before=cfg.read_text("utf8")
+            self.assertNotIn("model_reasoning_effort",before)
+            before='model_reasoning_effort = "max"\n'+before
             cfg.write_text(before+'\n[ui]\nexample=true\n',encoding="utf8")
         with d.Server(("127.0.0.1",0),d.Handler) as server:
             n.configure(n.PROFILE,server,[self.model])
             after=cfg.read_text("utf8")
-            self.assertIn('effort = "high"',after)
+            self.assertIn('model_reasoning_effort = "max"',after)
             self.assertIn("example=true",after)
             self.assertIn(":"+str(server.server_port)+"/v1",after)
             self.assertFalse(d.HOME.exists())

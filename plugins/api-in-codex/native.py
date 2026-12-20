@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import desktop as d
 import ledger as L
+from openai_api import token_usage
 import platform_support as host
 import projects
 
@@ -206,11 +207,11 @@ def configure(profile,server,rows):
         if n!=1:
             raise L.PluginError("Check the isolated API provider.")
     else:
+        # Leave reasoning effort to the selected model until the user chooses one.
         features="[features]\nprefer_mxc = true\n\n" if host.WINDOWS else ""
         text=f"""{MARKER}
 model_provider = "{PROVIDER}"
 model = "{d.MODEL}"
-model_reasoning_effort = "max"
 service_tier = "default"
 model_catalog_json = {json.dumps(str(catalog),ensure_ascii=False)}
 
@@ -289,6 +290,11 @@ def status():
                 k=="model" or k in ("serviceTier","requestedTier") and v in d.TIERS or
                 k in ("effort","requestedEffort") and v in d.EFFORTS or
                 k=="requestRef" and isinstance(v,str) and re.fullmatch("[0-9a-f]{12}",v)}
+            usage=token_usage(last.get("usage"))
+            if usage:
+                result["lastResponse"]["usage"]=usage
+                if "input_tokens" in usage and "output_tokens" in usage:
+                    notice+=f" · Tokens in {usage['input_tokens']:,} / out {usage['output_tokens']:,}"
         return dict(result,speedNotice=notice)
     except (AttributeError,OSError,TypeError,ValueError):
         return {"speedNotice":notice}

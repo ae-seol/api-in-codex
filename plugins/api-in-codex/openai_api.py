@@ -47,6 +47,23 @@ def explain(status, error):
     return f"OpenAI {label} · {cause}" + (f" ({code})" if code else "")
 
 
+def token_usage(usage):
+    """Keep only token counts reported by the API. Subtotals are already included."""
+    if not isinstance(usage, dict):
+        return {}
+    counts = {}
+    for total, subset in (("input_tokens", "cached_tokens"), ("output_tokens", "reasoning_tokens")):
+        value = usage.get(total)
+        if type(value) is not int or value < 0:
+            continue
+        counts[total] = value
+        details = usage.get(total + "_details")
+        part = details.get(subset) if isinstance(details, dict) else None
+        if type(part) is int and 0 <= part <= value:
+            counts[total + "_details"] = {subset: part}
+    return counts
+
+
 class ResponseInfo:
     """Read whitelisted metadata from a terminal Responses event, never the answer."""
     LIMIT=2*1024*1024
@@ -69,6 +86,9 @@ class ResponseInfo:
                         self.fields["serviceTier"]=tier
                     if effort in EFFORTS:
                         self.fields["effort"]=effort
+                    usage=token_usage(response.get("usage"))
+                    if usage:
+                        self.fields["usage"]=usage
             except (ValueError,AttributeError,KeyError,RecursionError,TypeError):
                 pass
         self.data.clear()
@@ -108,7 +128,7 @@ class Client:
             conn.request("POST",path,body=body,headers={
                 "Authorization":"Bearer "+self._key, "Content-Type":"application/json",
                 "Accept":"application/json" if compact else "text/event-stream",
-                "User-Agent":"APIinCodex/0.16.1"})
+                "User-Agent":"APIinCodex/0.16.2"})
             res=conn.getresponse()
             if res.status!=200:
                 try:

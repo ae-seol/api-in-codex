@@ -1,6 +1,6 @@
 ---
 name: api-in-codex
-description: "Open local API in Codex settings, launch a Project API window, choose a local chat to continue, or check the last API speed."
+description: "Open API in Codex settings, start or continue a local Project API chat, or check the last response’s speed and tokens."
 ---
 
 # API in Codex
@@ -13,7 +13,7 @@ Use the installed plugin for explicit requests. A bare mention, Settings or 설�
 | Run, new chat, 실행 | `run` |
 | Continue, chats, 이어쓰기 | `chats` |
 | Change project | `projects` |
-| Status, speed, last receipt | `status` |
+| Status, speed, tokens, last receipt | `status` |
 | Local chat counts | `diagnose` |
 | Explicit plugin update | `update` |
 
@@ -21,4 +21,4 @@ On Windows run `& '<plugin-root>\launch.ps1' ACTION`. If script policy blocks th
 
 Report the launch result or error briefly. The user types the key only in the settings page and chooses which history to fork. Never request a key in chat, read saved credentials or pass a prompt to the launcher. Opening a window leaves this chat on its current provider. User messages go to the project API inside the separate API window. There are no forwarding hooks or Remote commands.
 
-For speed, report the latest response for the whole API profile. Distinguish requested speed from the returned `serviceTier`. Missing speed is unknown. Effort is a separate setting.
+Report speed and token usage for the API profile’s last response only. Use the returned `serviceTier` for speed. Cached and reasoning tokens are included in input and output respectively. Missing values are unknown.

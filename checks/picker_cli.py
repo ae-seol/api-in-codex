@@ -58,6 +58,7 @@ def main():
         profile.mkdir()
         work.mkdir()
         rows=native.model_catalog()
+        default_effort=next(r["default_reasoning_level"] for r in rows if r["slug"]==d.MODEL)
         native.configure(profile,server,rows)
         path=profile/"config.toml"
         # A stale Fast default from an earlier installation must not override Standard.
@@ -81,13 +82,13 @@ def main():
                     print("Picker entries",len(names),names[d.MODEL],names[fast],flush=True)
                     out=app.call("thread/start",dict(params,threadSource="user"))
                     tid=out["thread"]["id"]
-                    app.answer(tid,d.MODEL,"max","priority")
+                    app.answer(tid,d.MODEL,None,"priority")
                     app.answer(tid,fast,"max","default")
                 with Driver(profile) as app:
                     restored=app.call("thread/resume",dict(params,threadId=tid,excludeTurns=True))
                     assert restored["thread"]["id"]==tid
                     app.answer(tid,d.MODEL,"high","default")
-                assert server.seen==[(d.MODEL,"default","max"),(d.MODEL,"priority","max"),
+                assert server.seen==[(d.MODEL,"default",default_effort),(d.MODEL,"priority","max"),
                                      (d.MODEL,"default","high")],server.seen
             print("PICKER_CLI_OK",server.seen)
         finally:
