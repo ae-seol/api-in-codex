@@ -17,7 +17,7 @@ import projects
 
 
 def visible(pid):
-    """Match a visible, unowned top-level window without reading its contents."""
+    """Match the app's own windows without reading their titles or contents."""
     user=ct.windll.user32
     visitor=ct.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
     user.EnumWindows.argtypes=[visitor,wt.LPARAM]
@@ -25,6 +25,7 @@ def visible(pid):
     user.IsWindowVisible.argtypes=[wt.HWND]
     user.GetWindow.argtypes=[wt.HWND,wt.UINT]
     user.GetWindow.restype=wt.HWND
+    user.GetClassNameW.argtypes=[wt.HWND,wt.LPWSTR,ct.c_int]
     found=False
 
     @visitor
@@ -33,6 +34,12 @@ def visible(pid):
         owner=wt.DWORD()
         user.GetWindowThreadProcessId(hwnd,ct.byref(owner))
         if owner.value==pid and user.IsWindowVisible(hwnd) and not user.GetWindow(hwnd,4):  # GW_OWNER
+            # Windows can keep these two unowned input indicators visible even
+            # after the last real desktop window is closed. Unknown classes count.
+            kind=ct.create_unicode_buffer(128)
+            if (user.GetClassNameW(hwnd,kind,len(kind))
+                    and kind.value in ("UAC_InputIndicatorOverlayWnd","UAC Input Indicator")):
+                return True
             found=True
         return not found
 

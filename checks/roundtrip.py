@@ -70,6 +70,10 @@ try:
     api_id=projects.project_id(c,project)
     assert api_id!=local_id and len(list(c.list()))==1
  assert project_of(n.PROFILE,aid)==api_id
+ n.first_workspace(project)
+ state=projects._local_metadata(n.PROFILE,("local-projects","project-order"))
+ assert state["project-order"]==[api_id]
+ assert Path(state["local-projects"][api_id]["rootPaths"][0]).samefile(project)
  assert any(t["id"]==aid for t in projects.chats(n.PROFILE,project))
  assert count(n.PROFILE,aid)==2
  assert h.transfer(project,"Codex",sid)["id"]==aid
@@ -94,6 +98,10 @@ try:
  else:
     bid=h.transfer(project,"API",aid,automatic=True)["id"]
  assert project_of(d.HOME,bid)==local_id
+ if n.host.desktop_cli():
+    with h.Client(d.HOME) as app:
+       assert any(r["id"]==bid for r in app.list("thread/list",projectId=local_id,useStateDbOnly=True))
+    print("Desktop project list includes the return before its next message")
  print("regular inherited",count(d.HOME,bid),"list",[(r["profile"],r["id"][-4:]) for r in projects.chats(n.PROFILE,project)])
  assert count(d.HOME,bid)==3
  assert run(d.HOME,"Test returned fourth",bid)==bid

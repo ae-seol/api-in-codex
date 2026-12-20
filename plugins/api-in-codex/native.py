@@ -5,10 +5,13 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import uuid
+from contextlib import closing
 from urllib.parse import urlencode
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -106,6 +109,84 @@ def prepare():
         path.mkdir(mode=0o700,parents=True,exist_ok=True)
         if path.resolve()!=path or path.resolve()==d.HOME:
             raise L.PluginError("Cannot isolate this profile.")
+
+
+def first_workspace(project):
+    """Give an empty API desktop its selected folder before opening a thread.
+
+    Desktop checks its saved workspace list before following a chat link.
+    The app-server's project list alone does not populate that list on first use.
+    Called only by the owner of instance.lock, before the app starts.
+    """
+    if PROFILE.resolve()!=PROFILE or PROFILE==d.HOME or PROFILE!=BASE/"codex":
+        raise L.PluginError("Cannot isolate this profile.")
+    db=PROFILE/".codex-global-state.sqlite"
+    legacy=PROFILE/".codex-global-state.json"
+    keys=("local-projects","project-order")
+
+    def empty(state):
+        return (isinstance(state,dict) and state.get(keys[0],{})=={}
+                and state.get(keys[1],[])==[] and not state.get("electron-saved-workspace-roots"))
+
+    def selected():
+        with projects.ProjectClient(PROFILE) as app:
+            project_id=projects.project_id(app,project)
+        if not isinstance(project_id,str) or not L.THREAD.fullmatch(project_id):
+            return None
+        now=int(time.time()*1000)
+        row=dict(id=project_id,name=project.name or str(project),rootPaths=[str(project)],
+                 createdAt=now,updatedAt=now)
+        return {keys[0]:{project_id:row},keys[1]:[project_id]}
+
+    def plain(path):
+        return (not path.is_symlink() and path.resolve()==path and
+                (not path.exists() or path.is_file() and path.stat().st_nlink==1))
+
+    try:
+        if not plain(db):
+            return
+        if not db.exists():
+            # The official app imports this file when creating its settings store.
+            if not plain(legacy):
+                return
+            previous=legacy.read_bytes() if legacy.exists() else None
+            state=json.loads(previous) if previous is not None else {}
+            if not empty(state):
+                return
+            entry=selected()
+            if (not entry or db.exists() or not plain(legacy)
+                    or (legacy.read_bytes() if legacy.exists() else None)!=previous):
+                return
+            atomic_write(legacy,L.encode({**state,**entry}))
+            return
+
+        # A profile stopped on the welcome screen has already migrated. Only
+        # fill an explicitly empty list, preserving all other settings and rows.
+        if not all(plain(db.with_name(db.name+suffix)) for suffix in ("-wal","-shm","-journal")):
+            return
+        query="SELECT key,value FROM settings WHERE scope='global' AND key IN (?,?,?)"
+        def vacant(conn):
+            values={key:json.loads(raw) for key,raw in conn.execute(query,(*keys,"electron-saved-workspace-roots"))}
+            return keys[0] in values and empty(values)
+        with closing(projects.readonly_db(db)) as read:
+            if not vacant(read):
+                return
+        entry=selected()
+        if not entry or not plain(db):
+            return
+        with closing(sqlite3.connect(db.as_uri()+"?mode=rw",uri=True,timeout=1)) as con,con:
+            con.execute("PRAGMA trusted_schema=OFF")
+            con.execute("BEGIN IMMEDIATE")
+            if (not vacant(con) or con.execute(
+                    "SELECT 1 FROM sqlite_master WHERE tbl_name='settings' AND type IN ('trigger','view')").fetchone()):
+                return
+            for key,value in entry.items():
+                con.execute("INSERT INTO settings(scope,key,value) VALUES ('global',?,?) "
+                            "ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value",
+                            (key,L.encode(value).decode("utf8")))
+    except (OSError,sqlite3.Error,ValueError,L.PluginError):
+        # On other desktop formats leave setup to the official app.
+        return
 
 
 def configure(profile,server,rows):
@@ -325,6 +406,7 @@ def run():
             configure(PROFILE,server,rows)
             if auto:
                 thread=new_return_chat(project)
+            first_workspace(project)
             status={"state":"starting","models":len(rows),"pickerChoices":len(server.routes),"provider":PROVIDER,
                     "pid":0,"requests":0,"completed":0}
             if host.MAC:

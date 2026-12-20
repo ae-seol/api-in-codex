@@ -2,7 +2,7 @@
 
 Open a local project in a separate window of the official Codex desktop app. The **Project API** profile uses your OpenAI project key for model requests. Your regular Codex login, provider and model list stay in place.
 
-**0.16.0** · [한국어](README.ko.md) · [Download ZIP](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip) · [Remote test findings in Korean](docs/remote-findings.ko.md)
+**0.16.1** · [한국어](README.ko.md) · [Download ZIP](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip) · [Remote test findings in Korean](docs/remote-findings.ko.md)
 
 ## Start a chat
 
@@ -26,7 +26,9 @@ The initial command uses your current chat. The plugin has no prompt hooks, back
 
 There are no custom executables in the plugin. Windows looks for an existing Python 3.11+ interpreter, including the Codex runtime. If needed the installer downloads a private x64 Python runtime from python.org and checks its SHA-256. If PowerShell policy blocks the script, use `python -I -B -X utf8 .\install.py install` with Python 3.11+. No policy change is needed.
 
-To update, choose **@API in Codex update** or rerun the installer from the latest ZIP. After an upgrade, finish your work and quit the **API** instance once, then run it again. The app loads the catalog at startup. A new profile may show the official onboarding and folder trust screens.
+To update, choose **@API in Codex update** or rerun the installer from the latest ZIP. After an upgrade, finish your work and quit the **API** instance once, then run it again. The app loads the catalog at startup.
+
+When the API desktop has no saved projects, the plugin registers the selected folder before opening the requested chat. It preserves existing projects, sign-in, folder trust and your regular Codex settings. Review any folder trust prompt in the official app. If the app changes its storage format, it may show its own first-run screen.
 
 ## History and return
 
@@ -41,7 +43,7 @@ To update, choose **@API in Codex update** or rerun the installer from the lates
 
 Closing a tab alone does not trigger return. On **Windows**, close all API windows. The watcher waits for the API process to exit or for its visible windows to disappear for about ten seconds. On **macOS**, quit the API app with **⌘Q**. Clicking the red close button can leave the app running. Only chats launched with return enabled are tracked. To return manually, use **Continue → API chat → Fork to Codex**. Forks have separate IDs and never merge back into the original thread.
 
-Wait for an active turn to finish before forking. Use **Refresh**, **Rescan** or **Include unassigned chats** for missing conversations. The plugin checks both profiles. An empty desktop chat can be absent from the list until the first message. [Project picker preview](docs/projects.png)
+Wait for an active turn to finish before forking. Open the returned chat in the regular Codex project list. Returning keeps your current window in place. The plugin prefers the app's bundled CLI so the copy can appear before you send a new message. If your version takes longer to list it, use **Continue → Codex chat → Open original** in settings. **Refresh**, **Rescan** and **Include unassigned chats** check both profiles. [Project picker preview](docs/projects.png)
 
 ## Models, billing and privacy
 

@@ -103,6 +103,27 @@ class Tests(unittest.TestCase):
             del pids[4]
             self.assertFalse(w.visible(1234))
 
+    def test_input_indicator_is_not_a_chat_window(self):
+        user=Mock()
+        classes=["UAC_InputIndicatorOverlayWnd","UAC Input Indicator"]
+        def identify(hwnd,output):
+            output._obj.value=1234
+        def kind(hwnd,buf,size):
+            buf.value=classes[hwnd-1]
+            return len(buf.value)
+        user.GetWindowThreadProcessId.side_effect=identify
+        user.GetClassNameW.side_effect=kind
+        user.IsWindowVisible.return_value=True
+        user.GetWindow.return_value=0
+        user.EnumWindows.side_effect=lambda visitor,data:all(visitor(h+1,data) for h in range(len(classes)))
+        with patch.object(w.ct,"windll",create=True,user32=user),\
+                patch.object(w.ct,"WINFUNCTYPE",w.ct.CFUNCTYPE,create=True):
+            self.assertFalse(w.visible(1234))
+            classes.append("Chrome_WidgetWin_1")
+            self.assertTrue(w.visible(1234))
+            classes[-1]=""  # A failed class query must not trigger a premature return.
+            self.assertTrue(w.visible(1234))
+
     def test_exit_before_window(self):
         with patch.object(w,"visible",return_value=False) as visible:
             w.monitor(1234,lambda ms:True)

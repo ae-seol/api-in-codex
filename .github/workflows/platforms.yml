@@ -2,7 +2,7 @@ name: Local plugin checks
 on:
   workflow_dispatch:
   push:
-    branches: ["checks/local-0.16.0"]
+    branches: ["checks/local-0.16.1"]
 permissions:
   contents: read
 

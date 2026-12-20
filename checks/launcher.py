@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -102,6 +103,73 @@ class Tests(unittest.TestCase):
             with self.assertRaises(L.PluginError):
                 n.configure(n.PROFILE,server,[self.model])
         self.assertEqual(cfg.read_text("utf8"),"model='test'")
+
+    def test_first_workspace_seeds_only_the_selected_folder_once(self):
+        project=self.home/"Workspace & 한글"
+        project.mkdir()
+        pid="00000000-1111-2222-3333-444444444444"
+        path=n.PROFILE/".codex-global-state.json"
+        with patch.object(projects,"ProjectClient") as client:
+            client.return_value.__enter__.return_value.list.return_value=[
+                dict(id=pid,roots=[dict(path=str(project))])]
+            n.first_workspace(project)
+            state=json.loads(path.read_bytes())
+            self.assertEqual(set(state),{"local-projects","project-order"})
+            self.assertEqual(state["project-order"],[pid])
+            self.assertEqual(state["local-projects"][pid]["rootPaths"],[str(project)])
+            n.first_workspace(self.home)
+            client.assert_called_once_with(n.PROFILE)
+        self.assertEqual(state,json.loads(path.read_bytes()))
+        self.assertFalse(d.HOME.exists())
+        self.assertFalse((n.PROFILE/"auth.json").exists())
+        self.assertFalse((n.PROFILE/"config.toml").exists())
+
+    def test_empty_desktop_store_keeps_other_settings(self):
+        from contextlib import closing
+        pid="00000000-1111-2222-3333-444444444444"
+        legacy=n.PROFILE/".codex-global-state.json"
+        legacy.write_bytes(b'{"local-projects":{"stale":{}}}')
+        path=n.PROFILE/".codex-global-state.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE settings(scope TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,"
+                       "PRIMARY KEY(scope,key)) WITHOUT ROWID")
+            db.executemany("INSERT INTO settings VALUES (?,?,?)",[
+                ("global","local-projects","{}"),("global","language",'"ko"'),("other","local-projects","{}")])
+            db.commit()
+            with patch.object(projects,"ProjectClient") as client:
+                client.return_value.__enter__.return_value.list.return_value=[
+                    dict(id=pid,roots=[dict(path=str(self.home))])]
+                n.first_workspace(self.home)
+                n.first_workspace(n.BASE)
+                client.assert_called_once_with(n.PROFILE)
+            saved={(scope,k):json.loads(v) for scope,k,v in db.execute("SELECT * FROM settings")}
+        self.assertEqual(saved["global","project-order"],[pid])
+        self.assertEqual(saved["global","local-projects"][pid]["rootPaths"],[str(self.home)])
+        self.assertEqual(saved["global","language"],"ko")
+        self.assertEqual(saved["other","local-projects"],{})
+        self.assertEqual(legacy.read_bytes(),b'{"local-projects":{"stale":{}}}')
+
+    def test_skip_foreign_or_redirected_desktop_settings(self):
+        d.HOME.mkdir()
+        original=d.HOME/".codex-global-state.json"
+        original.write_bytes(b"{}")
+        dest=n.PROFILE/original.name
+        with patch.object(projects,"ProjectClient",side_effect=AssertionError("unexpected write")):
+            os.link(original,dest)
+            n.first_workspace(self.home)
+            self.assertTrue(original.samefile(dest))
+            dest.unlink()
+            for raw in (b'{',b'{"project-order":["p"]}',b'{"electron-saved-workspace-roots":["folder"]}'):
+                dest.write_bytes(raw)
+                n.first_workspace(self.home)
+                self.assertEqual(dest.read_bytes(),raw)
+            store=n.PROFILE/".codex-global-state.sqlite"
+            store.write_bytes(b"not a settings database")
+            n.first_workspace(self.home)
+            self.assertEqual(store.read_bytes(),b"not a settings database")
+            with patch.object(n,"PROFILE",d.HOME),self.assertRaises(L.PluginError):
+                n.first_workspace(self.home)
+        self.assertEqual(original.read_bytes(),b"{}")
 
     def test_catalog_visibility(self):
         rows=[self.model,dict(self.model,slug="gpt-other"),dict(self.model,visibility="hide"),
@@ -217,7 +285,7 @@ class Tests(unittest.TestCase):
         import io
         with patch.object(n,"installed_app",return_value="alias"),patch.object(L,"state",return_value={"ready":True}),\
                 patch.object(n,"activate") as activate, patch.object(n,"model_catalog") as catalog,\
-                patch.object(n,"send_result") as result:
+                patch.object(n,"send_result") as result,patch.object(n,"first_workspace") as initial:
             with (n.BASE/"instance.lock").open("a+b") as lock:
                 n.host.lock_file(lock)
                 for _ in range(2):
@@ -228,6 +296,7 @@ class Tests(unittest.TestCase):
             self.assertTrue(all(c.args[2] is None for c in activate.call_args_list))
             self.assertEqual(result.call_count,2)
             catalog.assert_not_called()
+            initial.assert_not_called()
 
     def test_auto_return_default_and_explicit_off(self):
         tid="00000000-1111-2222-3333-444444444444"

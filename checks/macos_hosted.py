@@ -93,6 +93,12 @@ def main(action):
         selected=[]
         start=subprocess.Popen
         def child(args,**options):
+            if args[0]==str(app):
+                # Inspect the plugin's initial workspace before the app imports it.
+                state=json.loads((n.PROFILE/".codex-global-state.json").read_bytes())
+                pid,=state["project-order"]
+                assert Path(state["local-projects"][pid]["rootPaths"][0]).samefile(project)
+                print("::notice::Selected workspace is present on first launch")
             proc=start(args,**options)
             if args[0]==str(app):
                 launched.append(proc)

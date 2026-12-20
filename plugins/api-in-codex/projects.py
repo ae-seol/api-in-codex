@@ -28,14 +28,17 @@ class ProjectClient:
         env={k:v for k,v in os.environ.items() if not k.upper().startswith(("CODEX_","OPENAI_","API_IN_CODEX","CHATGPT_"))
              and not any(s in k.upper() for s in ("API_KEY","TOKEN","PASSWORD","SECRET"))}
         env.update(CODEX_HOME=str(self.home), CODEX_SQLITE_HOME=str(self.home), CODEX_DISABLE_AUTO_UPDATE="1")
-        args=[str(d.codex_executable()),"app-server","--listen","stdio://",*d.METADATA_FLAGS]
+        # Use the desktop's own history format. Older standalone CLIs leave the
+        # preview of a paginated fork empty, hiding it until the next user turn.
+        cli=host.desktop_cli() or d.codex_executable()
+        args=[str(cli),"app-server","--listen","stdio://",*d.METADATA_FLAGS]
         self.process=subprocess.Popen(args,
             cwd=self.home,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
             encoding="utf8",creationflags=host.NO_WINDOW)
         self.timer=threading.Timer(100,self.process.kill)
         self.timer.start()
         try:
-            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.16.0"),
+            self.call("initialize",dict(clientInfo=dict(name="api-in-codex-projects",version="0.16.1"),
                                         capabilities=dict(experimentalApi=True)))
             self.call("initialized",{},False)
             return self

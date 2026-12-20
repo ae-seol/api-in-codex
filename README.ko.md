@@ -2,7 +2,7 @@
 
 공식 Codex 데스크톱 앱에 **Project API** 전용 창을 엽니다. 이 창의 모델 요청은 현재 PC에 저장한 OpenAI 프로젝트 키를 사용합니다. 평소 쓰던 Codex의 로그인, 공급자, 모델 목록은 그대로 유지됩니다.
 
-**0.16.0** · [English](README.md) · [ZIP 다운로드](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip) · [원격 단독 실행을 제외한 이유](docs/remote-findings.ko.md)
+**0.16.1** · [English](README.md) · [ZIP 다운로드](https://github.com/ae-seol/api-in-codex/archive/refs/heads/main.zip) · [원격 단독 실행을 제외한 이유](docs/remote-findings.ko.md)
 
 ## 처음 사용하기
 
@@ -26,7 +26,9 @@
 
 플러그인에 자체 제작한 EXE는 없습니다. Windows는 Codex 런타임을 포함해 설치된 Python 3.11 이상을 먼저 찾습니다. 없으면 설치 프로그램이 python.org에서 전용 x64 런타임을 내려받아 SHA-256을 확인합니다. PowerShell 정책으로 실행이 막히면 정책을 바꾸지 않고 Python 3.11 이상으로 `python -I -B -X utf8 .\install.py install`을 실행할 수 있습니다.
 
-업데이트는 **@API in Codex update**를 사용하거나 최신 ZIP에서 설치 프로그램을 다시 실행합니다. 업데이트 후 작업을 마치면 **API 프로필 창만 한 번 완전히 종료**하고 다시 Run을 누르세요. 앱은 시작할 때 모델 목록을 불러옵니다. 새 프로필에서는 공식 앱의 환영 화면이나 폴더 신뢰 확인이 나타날 수 있습니다.
+업데이트는 **@API in Codex update**를 사용하거나 최신 ZIP에서 설치 프로그램을 다시 실행합니다. 업데이트 후 작업을 마치면 **API 프로필 창만 한 번 완전히 종료**하고 다시 Run을 누르세요. 앱은 시작할 때 모델 목록을 불러옵니다.
+
+API 프로필의 프로젝트 목록이 비어 있으면 첫 실행 시 선택한 폴더 하나를 등록하고 요청한 채팅을 엽니다. 이미 등록한 프로젝트와 일반 Codex의 설정, 로그인, 폴더 신뢰 설정은 그대로 둡니다. 공식 앱이 신뢰 확인을 요청하면 직접 검토하세요. 앱의 저장 형식이 바뀌어 기존 프로젝트 목록을 확인할 수 없으면 공식 앱에서 처음 설정하는 화면이 나타날 수 있습니다.
 
 ## 이어쓰기와 복귀
 
@@ -41,7 +43,7 @@
 
 탭만 닫으면 자동 복귀가 시작되지 않습니다. **Windows**에서는 API 앱 프로세스가 종료되거나 화면에 보이던 API 창이 모두 사라진 뒤 약 10초가 지나면 복귀를 시도합니다. **macOS**에서는 API 앱에서 **⌘Q**를 눌러 완전히 종료하세요. 빨간 닫기 버튼만 누르면 앱이 계속 실행될 수 있습니다. 복귀를 켜고 연 채팅만 대상입니다. 수동 복귀는 **Continue → API 대화 선택 → Fork to Codex**를 사용합니다. 두 프로필의 채팅 ID는 서로 다르며 원본에 내용을 자동으로 합치지 않습니다.
 
-대화를 분기하기 전에 진행 중인 답변을 마쳐 주세요. 목록에서 대화를 찾기 어려우면 **Refresh**, **Rescan**, **Include unassigned chats**를 사용합니다. 두 프로필을 모두 조회합니다. 아직 메시지를 보내지 않은 빈 대화는 목록에 늦게 보일 수 있습니다. [프로젝트 선택 화면](docs/projects.png)
+대화를 분기하기 전에 진행 중인 답변을 마쳐 주세요. 복귀한 대화는 일반 Codex의 프로젝트 목록에서 직접 엽니다. 자동으로 화면을 전환하지 않습니다. 앱에 내장된 CLI를 우선 사용해 새 메시지를 쓰기 전에도 복사본이 목록에 보이도록 합니다. 앱 버전에 따라 목록에 늦게 나타나면 설정창에서 **Continue → Codex 대화 → Open original**을 사용하세요. **Refresh**, **Rescan**, **Include unassigned chats**로 두 프로필을 다시 조회할 수도 있습니다. [프로젝트 선택 화면](docs/projects.png)
 
 ## 모델·과금·개인정보
 
