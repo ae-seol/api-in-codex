@@ -137,7 +137,8 @@ class Tests(unittest.TestCase):
         session="f"*32
         status=dict(state="running",provider=h.native.PROVIDER,pid=1234,quitSession=session)
         h.native.report(status)
-        with patch.object(w.host,"WINDOWS",True),patch.object(subprocess,"Popen") as child,\
+        # Keep the host's path syntax when exercising the same session on POSIX.
+        with patch.object(subprocess,"Popen") as child,\
              patch.object(h,"transfer",return_value={"profile":"Codex"}) as transfer:
             h.watch(self.root,TID)
             child.assert_not_called()
